@@ -36,7 +36,7 @@ button:active{transform:scale(.97)}
 .pay .ed{display:flex;gap:8px;flex:1;flex-wrap:wrap}.t-edit{background:var(--warn)}
 .pays{margin-top:12px}
 .tabs{display:flex;gap:6px;margin-bottom:14px;background:var(--card);padding:5px;border-radius:12px;border:1px solid var(--line)}
-.tabs button{flex:1;background:transparent;color:var(--muted)}
+.tabs{overflow-x:auto}.tabs button{flex:1 0 auto;white-space:nowrap;background:transparent;color:var(--muted)}
 .tabs button.on{background:var(--pri);color:#fff}
 .tabpane{display:none}.tabpane.on{display:block}
 .emp-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:10px}
@@ -58,6 +58,10 @@ th{color:var(--muted);font-weight:600;font-size:.8rem}
 .tag{padding:3px 9px;border-radius:99px;font-size:.75rem;font-weight:700;color:#fff;white-space:nowrap}
 .t-add{background:var(--pri)}.t-paid{background:var(--ok)}.t-del{background:var(--bad)}
 .scroll{overflow-x:auto}
+.grp{margin-bottom:10px}.grp summary{cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-weight:700;list-style:none}
+.grp summary::-webkit-details-marker{display:none}.grp summary::before{content:'▾';margin-right:6px;color:var(--muted)}
+.grp:not([open]) summary::before{content:'▸'}
+.grp summary small{font-weight:500;color:var(--muted)}.grp .scroll{margin-top:8px}
 #setup{display:none;background:#fef3c7;color:#78350f;padding:10px 16px;font-size:.85rem}
 @media(max-width:600px){.pay .btns{width:100%}.pay .btns button{flex:1}.pay .amt,.pay .dt{min-width:45%}.top .tot{text-align:left;min-width:100%;order:2}.top .add{order:3;min-width:100%;flex-wrap:wrap}.top .add .dp{width:100%}main{padding:10px}}
 </style>
@@ -69,16 +73,13 @@ th{color:var(--muted);font-weight:600;font-size:.8rem}
   <div class="tabs">
     <button id="b-emp" class="on" onclick="tab('emp')">👥 Nhân viên</button>
     <button id="b-ord" onclick="tab('ord')">📦 Đơn chưa thanh toán</button>
+    <button id="b-kl" onclick="tab('kl')">🛍️ Khách Lẻ HN</button>
     <button id="b-hist" onclick="tab('hist')">🕘 Lịch sử</button>
   </div>
   <div id="tab-emp" class="tabpane on"></div>
   <div id="tab-ord" class="tabpane"></div>
-  <div id="tab-hist" class="tabpane">
-  <div class="card scroll"><table>
-    <thead><tr><th>Ngày / Giờ</th><th>Tên</th><th>Hành động</th><th>Số tiền</th></tr></thead>
-    <tbody id="hist"></tbody>
-  </table></div>
-  </div>
+  <div id="tab-kl" class="tabpane"></div>
+  <div id="tab-hist" class="tabpane"><div class="tabs" id="hsub"></div><div id="hist"></div></div>
 </main>
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -98,9 +99,9 @@ const firebaseConfig = {
 /* ==================================================== */
 
 const useFb = !!(firebaseConfig.apiKey && firebaseConfig.databaseURL && window.firebase);
-let data = {employees:{}, orders:{}, history:{}};
+let data = {employees:{}, orders:{}, guests:{}, history:{}}, histTab = 'employees', closed = new Set();
 let db, ROOT = 'luong', editing = null;
-const norm = v => ({employees:v.employees||{}, orders:v.orders||{}, history:v.history||{}});
+const norm = v => ({employees:v.employees||{}, orders:v.orders||{}, guests:v.guests||{}, history:v.history||{}});
 
 const store = {
   init(render){
@@ -146,10 +147,11 @@ function dpHtml(id, value, title){
 function dpSync(el){ el.parentNode.querySelector('.dtxt').textContent = viDate(el.value); }
 
 const CFG = {
-  employees:{tab:'emp',icon:'👤',ph:'Tên nhân viên mới',add:'+ Thêm Nhân Viên',tot:'Tổng tiền đã nhận',none:'Chưa có nhân viên. Hãy thêm nhân viên đầu tiên!',del:'Xóa nhân viên',cnt:'Số nhân viên',noun:'nhân viên'},
-  orders:{tab:'ord',icon:'📦',ph:'Tên đơn / khách hàng mới',add:'+ Thêm Đơn',tot:'Tổng tiền chưa thanh toán',none:'Chưa có đơn nào. Hãy thêm đơn đầu tiên!',del:'Xóa đơn',cnt:'Số đơn',noun:'đơn'}
+  employees:{title:'Nhân viên',tab:'emp',icon:'👤',ph:'Tên nhân viên mới',add:'+ Thêm Nhân Viên',tot:'Tổng tiền đã nhận',none:'Chưa có nhân viên. Hãy thêm nhân viên đầu tiên!',del:'Xóa nhân viên',cnt:'Số nhân viên',noun:'nhân viên'},
+  orders:{title:'Đơn chưa thanh toán',tab:'ord',icon:'📦',ph:'Tên đơn / khách hàng mới',add:'+ Thêm Đơn',tot:'Tổng tiền chưa thanh toán',none:'Chưa có đơn nào. Hãy thêm đơn đầu tiên!',del:'Xóa đơn',cnt:'Số đơn',noun:'đơn'},
+  guests:{tab:'kl',icon:'🛍️',ph:'Tên khách lẻ mới',add:'+ Thêm Khách',tot:'Tổng tiền chưa thanh toán',none:'Chưa có khách lẻ nào. Hãy thêm khách đầu tiên!',del:'Xóa khách',cnt:'Số khách',noun:'khách',title:'Khách Lẻ HN'}
 };
-const TABS = ['emp','ord','hist'];
+const TABS = ['emp','ord','kl','hist'];
 
 function shell(c){ const k = CFG[c]; return `
   <div class="card"><div class="row">
@@ -274,13 +276,28 @@ function renderColl(c, hist){
   document.getElementById('tot-'+c).textContent = vnd(grand);
   document.getElementById('paid-'+c).textContent = vnd(hist.filter(h=>(h.coll||'employees')===c && h.type==='paid').reduce((s,h)=>s+h.amount,0));
 }
+function setHist(c){ histTab = c; render(); }
+function tg(el){ el.open ? closed.delete(el.dataset.k) : closed.add(el.dataset.k); }
+function renderHist(hist){
+  document.getElementById('hsub').innerHTML = Object.keys(CFG).map(c =>
+    `<button class="${c===histTab?'on':''}" onclick="setHist('${c}')">${CFG[c].icon} ${CFG[c].title} (${hist.filter(h=>(h.coll||'employees')===c).length})</button>`).join('');
+  const list = hist.filter(h => (h.coll||'employees')===histTab), groups = {};
+  list.forEach(h => (groups[h.empName] = groups[h.empName]||[]).push(h));   // hist đã sắp mới → cũ
+  const names = Object.keys(groups);
+  document.getElementById('hist').innerHTML = names.length ? names.map(n => {
+    const rows = groups[n], paid = rows.filter(h=>h.type==='paid').reduce((s,h)=>s+h.amount,0), key = histTab+'|'+n;
+    return `<details class="card grp" data-k="${esc(key)}" ${closed.has(key)?'':'open'} ontoggle="tg(this)">
+      <summary><span>${CFG[histTab].icon} ${esc(n)}</span><small>${rows.length} lượt · Đã thanh toán: <b style="color:var(--ok)">${vnd(paid)}</b></small></summary>
+      <div class="scroll"><table><thead><tr><th>Ngày / Giờ</th><th>Hành động</th><th>Số tiền</th></tr></thead><tbody>
+      ${rows.map(h=>`<tr><td class="hd">${fmtDate(h.time)}<span>${fmtHM(h.time)}</span></td>
+        <td><span class="tag ${LABEL[h.type][1]}">${LABEL[h.type][0]}</span></td><td><b>${vnd(h.amount)}</b></td></tr>`).join('')}
+      </tbody></table></div></details>`;
+  }).join('') : '<div class="empty card">Chưa có lịch sử</div>';
+}
 function render(){
   const hist = Object.values(data.history).sort((a,b)=>b.time-a.time);
   Object.keys(CFG).forEach(c => renderColl(c, hist));
-  document.getElementById('hist').innerHTML = hist.length ? hist.map(h=>`
-    <tr><td class="hd">${fmtDate(h.time)}<span>${fmtHM(h.time)}</span></td><td>${CFG[h.coll||'employees'].icon} ${esc(h.empName)}</td>
-    <td><span class="tag ${LABEL[h.type][1]}">${LABEL[h.type][0]}</span></td><td><b>${vnd(h.amount)}</b></td></tr>`).join('')
-    : '<tr><td colspan="4" class="empty">Chưa có lịch sử</td></tr>';
+  renderHist(hist);
 }
 
 store.init(render);
