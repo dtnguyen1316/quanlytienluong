@@ -26,7 +26,14 @@ button:active{transform:scale(.97)}
 .top{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .top .name{flex:1;min-width:160px}.top .name h3{margin:0;font-size:1.05rem}
 .top .tot{min-width:170px;text-align:right}
-.top .add{display:flex;gap:8px;flex:1;min-width:240px;max-width:380px}
+.top .add{display:flex;gap:8px;flex:1;min-width:280px;max-width:520px}
+:root{color-scheme:light dark}
+.dp{position:relative;display:inline-flex;align-items:center;gap:7px;flex:0 0 auto;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:.92rem;font-weight:700;cursor:pointer;white-space:nowrap;transition:border-color .15s}
+.dp:hover,.dp:focus-within{border-color:var(--pri)}
+.dp .ic{font-size:1rem}
+.dp input{position:absolute;inset:0;width:100%;height:100%;min-width:0;padding:0;margin:0;opacity:0;cursor:pointer;border:0}
+.pay.edit{background:var(--bg);border-radius:8px;padding:9px}
+.pay .ed{display:flex;gap:8px;flex:1;flex-wrap:wrap}.t-edit{background:var(--warn)}
 .pays{margin-top:12px}
 .tabs{display:flex;gap:6px;margin-bottom:14px;background:var(--card);padding:5px;border-radius:12px;border:1px solid var(--line)}
 .tabs button{flex:1;background:transparent;color:var(--muted)}
@@ -52,7 +59,7 @@ th{color:var(--muted);font-weight:600;font-size:.8rem}
 .t-add{background:var(--pri)}.t-paid{background:var(--ok)}.t-del{background:var(--bad)}
 .scroll{overflow-x:auto}
 #setup{display:none;background:#fef3c7;color:#78350f;padding:10px 16px;font-size:.85rem}
-@media(max-width:600px){.pay .btns{width:100%}.pay .btns button{flex:1}.pay .amt,.pay .dt{min-width:45%}.top .tot{text-align:left;min-width:100%;order:2}.top .add{order:3;min-width:100%}main{padding:10px}}
+@media(max-width:600px){.pay .btns{width:100%}.pay .btns button{flex:1}.pay .amt,.pay .dt{min-width:45%}.top .tot{text-align:left;min-width:100%;order:2}.top .add{order:3;min-width:100%;flex-wrap:wrap}.top .add .dp{width:100%}main{padding:10px}}
 </style>
 </head>
 <body>
@@ -61,25 +68,14 @@ th{color:var(--muted);font-weight:600;font-size:.8rem}
 <main>
   <div class="tabs">
     <button id="b-emp" class="on" onclick="tab('emp')">👥 Nhân viên</button>
+    <button id="b-ord" onclick="tab('ord')">📦 Đơn chưa thanh toán</button>
     <button id="b-hist" onclick="tab('hist')">🕘 Lịch sử</button>
   </div>
-  <div id="tab-emp" class="tabpane on">
-  <div class="card">
-    <div class="row">
-      <input id="newName" placeholder="Tên nhân viên mới" onkeydown="if(event.key==='Enter')addEmp()">
-      <button onclick="addEmp()">+ Thêm Nhân Viên</button>
-    </div>
-  </div>
-  <div class="summary">
-    <div class="card"><small>Số nhân viên</small><b id="sCount">0</b></div>
-    <div class="card"><small>Tổng chưa thanh toán</small><b id="sTotal" style="color:var(--warn)">0 ₫</b></div>
-    <div class="card"><small>Tổng đã thanh toán</small><b id="sPaid" style="color:var(--ok)">0 ₫</b></div>
-  </div>
-  <div class="grid" id="list"></div>
-  </div>
+  <div id="tab-emp" class="tabpane on"></div>
+  <div id="tab-ord" class="tabpane"></div>
   <div id="tab-hist" class="tabpane">
   <div class="card scroll"><table>
-    <thead><tr><th>Ngày / Giờ</th><th>Nhân viên</th><th>Hành động</th><th>Số tiền</th></tr></thead>
+    <thead><tr><th>Ngày / Giờ</th><th>Tên</th><th>Hành động</th><th>Số tiền</th></tr></thead>
     <tbody id="hist"></tbody>
   </table></div>
   </div>
@@ -102,26 +98,25 @@ const firebaseConfig = {
 /* ==================================================== */
 
 const useFb = !!(firebaseConfig.apiKey && firebaseConfig.databaseURL && window.firebase);
-let data = {employees:{}, history:{}};
-let db, ROOT = 'luong';
+let data = {employees:{}, orders:{}, history:{}};
+let db, ROOT = 'luong', editing = null;
+const norm = v => ({employees:v.employees||{}, orders:v.orders||{}, history:v.history||{}});
 
-/* --- Lớp dữ liệu: Firebase hoặc localStorage (thử nghiệm) --- */
 const store = {
   init(render){
+    this.render = render;
     if(useFb){
       firebase.initializeApp(firebaseConfig);
       db = firebase.database().ref(ROOT);
-      db.on('value', s => { const v = s.val()||{}; data = {employees:v.employees||{}, history:v.history||{}}; render(); });
+      db.on('value', s => { data = norm(s.val()||{}); render(); });
       document.getElementById('mode').textContent = '🟢 Firebase realtime';
     } else {
-      try{ data = JSON.parse(localStorage.getItem(ROOT)) || data; }catch(e){}
-      data.employees = data.employees||{}; data.history = data.history||{};
+      try{ data = norm(JSON.parse(localStorage.getItem(ROOT))||{}); }catch(e){}
       document.getElementById('setup').style.display = 'block';
       document.getElementById('mode').textContent = '🟠 Chế độ thử nghiệm';
-      window.addEventListener('storage', () => { try{ data = JSON.parse(localStorage.getItem(ROOT)); render(); }catch(e){} });
+      window.addEventListener('storage', () => { try{ data = norm(JSON.parse(localStorage.getItem(ROOT))||{}); render(); }catch(e){} });
       render();
     }
-    this.render = render;
   },
   key(){ return useFb ? db.push().key : Date.now().toString(36)+Math.random().toString(36).slice(2,6); },
   set(path, val){
@@ -137,100 +132,155 @@ const store = {
 const vnd = n => new Intl.NumberFormat('vi-VN').format(n||0) + ' ₫';
 const fmtDate = t => new Date(t).toLocaleDateString('vi-VN',{day:'2-digit',month:'2-digit',year:'numeric'});
 const fmtHM = t => new Date(t).toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
-const fmtTime = t => new Date(t).toLocaleString('vi-VN',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'});
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const parseMoney = s => parseInt(String(s).replace(/\D/g,''),10) || 0;
+const pad = n => String(n).padStart(2,'0');
+const toInputDate = t => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; };
+const fromInputDate = (str, keepTs) => { const [y,m,d] = str.split('-').map(Number), t = new Date(keepTs||Date.now());
+  return new Date(y, m-1, d, t.getHours(), t.getMinutes(), t.getSeconds()).getTime(); };
+
+const viDate = v => v ? v.split('-').reverse().join('/') : 'Chọn ngày';
+function dpHtml(id, value, title){
+  return `<label class="dp" title="${title||'Chọn ngày'}"><span class="ic">📅</span><span class="dtxt">${viDate(value)}</span><input type="date" id="${id}" value="${value}" onchange="dpSync(this)" onclick="try{this.showPicker()}catch(e){}"></label>`;
+}
+function dpSync(el){ el.parentNode.querySelector('.dtxt').textContent = viDate(el.value); }
+
+const CFG = {
+  employees:{tab:'emp',icon:'👤',ph:'Tên nhân viên mới',add:'+ Thêm Nhân Viên',tot:'Tổng tiền đã nhận',none:'Chưa có nhân viên. Hãy thêm nhân viên đầu tiên!',del:'Xóa nhân viên',cnt:'Số nhân viên',noun:'nhân viên'},
+  orders:{tab:'ord',icon:'📦',ph:'Tên đơn / khách hàng mới',add:'+ Thêm Đơn',tot:'Tổng tiền chưa thanh toán',none:'Chưa có đơn nào. Hãy thêm đơn đầu tiên!',del:'Xóa đơn',cnt:'Số đơn',noun:'đơn'}
+};
+const TABS = ['emp','ord','hist'];
+
+function shell(c){ const k = CFG[c]; return `
+  <div class="card"><div class="row">
+    <input id="new-${c}" placeholder="${k.ph}" onkeydown="if(event.key==='Enter')addEmp('${c}')">
+    <button onclick="addEmp('${c}')">${k.add}</button>
+  </div></div>
+  <div class="summary">
+    <div class="card"><small>${k.cnt}</small><b id="cnt-${c}">0</b></div>
+    <div class="card"><small>Tổng chưa thanh toán</small><b id="tot-${c}" style="color:var(--warn)">0 ₫</b></div>
+    <div class="card"><small>Tổng đã thanh toán</small><b id="paid-${c}" style="color:var(--ok)">0 ₫</b></div>
+  </div>
+  <div class="grid" id="list-${c}"></div>`; }
+Object.keys(CFG).forEach(c => document.getElementById('tab-'+CFG[c].tab).innerHTML = shell(c));
 
 function tab(n){
-  ['emp','hist'].forEach(k=>{
+  TABS.forEach(k=>{
     document.getElementById('tab-'+k).classList.toggle('on',k===n);
     document.getElementById('b-'+k).classList.toggle('on',k===n);
   });
   location.hash = n;
 }
-if(location.hash==='#hist') setTimeout(()=>tab('hist'));
+const h0 = location.hash.slice(1); if(TABS.includes(h0)) setTimeout(()=>tab(h0));
 
 /* --- Hành động --- */
-function addEmp(){
-  const el = document.getElementById('newName'), name = el.value.trim();
+function addEmp(c){
+  const el = document.getElementById('new-'+c), name = el.value.trim();
   if(!name) return el.focus();
-  store.set('employees/'+store.key(), {name, createdAt: Date.now()});
+  store.set(`${c}/${store.key()}`, {name, createdAt: Date.now()});
   el.value = '';
 }
-function delEmp(id){
-  const e = data.employees[id];
-  if(confirm(`Xóa nhân viên "${e.name}" cùng các khoản chưa thanh toán?`)){
-    Object.entries(e.payments||{}).forEach(([pid,p]) => log('deleted', id, e.name, p.amount));
-    store.set('employees/'+id, null);
+function delEmp(c, id){
+  const e = data[c][id];
+  if(confirm(`Xóa ${CFG[c].noun} "${e.name}" cùng các khoản chưa thanh toán?`)){
+    Object.values(e.payments||{}).forEach(p => log('deleted', c, e.name, p.amount));
+    store.set(`${c}/${id}`, null);
   }
 }
-function addPay(id){
-  const inp = document.getElementById('amt-'+id), amount = parseMoney(inp.value);
+function addPay(c, id){
+  const inp = document.getElementById(`amt-${c}-${id}`), dt = document.getElementById(`dt-${c}-${id}`), amount = parseMoney(inp.value);
   if(!amount) return inp.focus();
-  const e = data.employees[id], now = Date.now();
-  store.set(`employees/${id}/payments/${store.key()}`, {amount, createdAt: now});
-  log('add', id, e.name, amount, now);
-  inp.value = '';
+  const e = data[c][id], ts = dt.value ? fromInputDate(dt.value) : Date.now();
+  store.set(`${c}/${id}/payments/${store.key()}`, {amount, createdAt: ts});
+  log('add', c, e.name, amount, Date.now());
+  inp.value = ''; dt.value = toInputDate(Date.now()); dpSync(dt);
 }
-function markPaid(eid, pid){
-  const e = data.employees[eid], p = e.payments[pid];
-  log('paid', eid, e.name, p.amount);
-  store.set(`employees/${eid}/payments/${pid}`, null);   // tổng tự động giảm
+function markPaid(c, eid, pid){
+  const e = data[c][eid], p = e.payments[pid];
+  log('paid', c, e.name, p.amount);
+  store.set(`${c}/${eid}/payments/${pid}`, null);
 }
-function delPay(eid, pid){
-  const e = data.employees[eid], p = e.payments[pid];
+function delPay(c, eid, pid){
+  const e = data[c][eid], p = e.payments[pid];
   if(!confirm(`Xóa khoản ${vnd(p.amount)}?`)) return;
-  log('deleted', eid, e.name, p.amount);
-  store.set(`employees/${eid}/payments/${pid}`, null);
+  log('deleted', c, e.name, p.amount);
+  store.set(`${c}/${eid}/payments/${pid}`, null);
 }
-function log(type, empId, empName, amount, time){
-  store.set('history/'+store.key(), {type, empId, empName, amount, time: time||Date.now()});
+function startEdit(c, eid, pid){ editing = {c, eid, pid}; render(); }
+function cancelEdit(){ editing = null; render(); }
+function saveEdit(){
+  const {c, eid, pid} = editing, e = data[c][eid], p = e.payments[pid];
+  const amount = parseMoney(document.getElementById('ed-amt').value), d = document.getElementById('ed-dt').value;
+  if(!amount || !d) return;
+  editing = null;
+  store.set(`${c}/${eid}/payments/${pid}`, {amount, createdAt: fromInputDate(d, p.createdAt)});
+  log('edit', c, e.name, amount);
+}
+function log(type, coll, name, amount, time){
+  store.set('history/'+store.key(), {type, coll, empName: name, amount, time: time||Date.now()});
 }
 function fmtInput(el){ const n = parseMoney(el.value); el.value = n ? new Intl.NumberFormat('vi-VN').format(n) : ''; }
 
 /* --- Hiển thị --- */
-const LABEL = {add:['Thêm khoản','t-add'], paid:['Đã thanh toán','t-paid'], deleted:['Đã xóa','t-del']};
-function render(){
-  const act = document.activeElement, keep = act && act.id ? {id:act.id, v:act.value} : null;
-  const emps = Object.entries(data.employees).sort((a,b)=>(a[1].createdAt||0)-(b[1].createdAt||0));
-  const hist = Object.values(data.history).sort((a,b)=>b.time-a.time);
+const LABEL = {add:['Thêm khoản','t-add'], paid:['Đã thanh toán','t-paid'], deleted:['Đã xóa','t-del'], edit:['Sửa khoản','t-edit']};
+function payRow(c, id, pid, p){
+  if(editing && editing.c===c && editing.eid===id && editing.pid===pid) return `
+    <div class="pay edit"><div class="ed">
+      <input id="ed-amt" inputmode="numeric" value="${new Intl.NumberFormat('vi-VN').format(p.amount)}" oninput="fmtInput(this)" onkeydown="if(event.key==='Enter')saveEdit()">
+      ${dpHtml("ed-dt", toInputDate(p.createdAt), "Ngày nhập")}
+    </div><div class="btns"><button class="ok" onclick="saveEdit()">Lưu</button><button class="ghost" onclick="cancelEdit()">Hủy</button></div></div>`;
+  return `
+    <div class="pay">
+      <div class="amt">${vnd(p.amount)}</div><div class="dt">📅 ${fmtDate(p.createdAt)}</div>
+      <div class="btns">
+        <button class="ok" onclick="markPaid('${c}','${id}','${pid}')">✔ Đã Thanh Toán</button>
+        <button class="ghost" onclick="startEdit('${c}','${id}','${pid}')">✎ Sửa</button>
+        <button class="bad" onclick="delPay('${c}','${id}','${pid}')">Xóa</button>
+      </div>
+    </div>`;
+}
+function renderColl(c, hist){
+  const k = CFG[c], today = toInputDate(Date.now());
+  const items = Object.entries(data[c]).sort((a,b)=>(a[1].createdAt||0)-(b[1].createdAt||0));
   let grand = 0;
+  const box = document.getElementById('list-'+c);
+  const saved = {}; box.querySelectorAll('input[id]').forEach(i => saved[i.id] = i.value);
+  const act = document.activeElement && document.activeElement.id;
 
-  document.getElementById('list').innerHTML = emps.length ? emps.map(([id,e])=>{
+  box.innerHTML = items.length ? items.map(([id,e])=>{
     const pays = Object.entries(e.payments||{}).sort((a,b)=>b[1].createdAt-a[1].createdAt);
     const total = pays.reduce((s,[,p])=>s+p.amount,0); grand += total;
     return `<div class="card">
       <div class="top">
-        <div class="name"><h3>👤 ${esc(e.name)}</h3></div>
-        <div class="tot"><div class="total"><small>Tổng tiền đã nhận</small>${vnd(total)}</div></div>
+        <div class="name"><h3>${k.icon} ${esc(e.name)}</h3></div>
+        <div class="tot"><div class="total"><small>${k.tot}</small>${vnd(total)}</div></div>
         <div class="add">
-          <input id="amt-${id}" inputmode="numeric" placeholder="Nhập số tiền (VNĐ)" oninput="fmtInput(this)" onkeydown="if(event.key==='Enter')addPay('${id}')">
-          <button onclick="addPay('${id}')">+ Thêm</button>
+          ${dpHtml(`dt-${c}-${id}`, today, "Ngày nhập")}
+          <input id="amt-${c}-${id}" inputmode="numeric" placeholder="Nhập số tiền (VNĐ)" oninput="fmtInput(this)" onkeydown="if(event.key==='Enter')addPay('${c}','${id}')">
+          <button onclick="addPay('${c}','${id}')">+ Thêm</button>
         </div>
       </div>
       <div class="pays">
-      ${pays.length ? pays.map(([pid,p])=>`
-        <div class="pay">
-          <div class="amt">${vnd(p.amount)}</div><div class="dt">📅 ${fmtDate(p.createdAt)}</div>
-          <div class="btns">
-            <button class="ok" onclick="markPaid('${id}','${pid}')">✔ Đã Thanh Toán</button>
-            <button class="bad" onclick="delPay('${id}','${pid}')">Xóa</button>
-          </div>
-        </div>`).join('') : '<div class="empty">Chưa có khoản tiền nào</div>'}
+      ${pays.length ? pays.map(([pid,p])=>payRow(c,id,pid,p)).join('') : '<div class="empty">Chưa có khoản tiền nào</div>'}
       </div>
-      <div style="margin-top:10px;text-align:right"><button class="ghost" onclick="delEmp('${id}')">Xóa nhân viên</button></div>
+      <div style="margin-top:10px;text-align:right"><button class="ghost" onclick="delEmp('${c}','${id}')">${k.del}</button></div>
     </div>`;
-  }).join('') : '<div class="empty card" style="grid-column:1/-1">Chưa có nhân viên. Hãy thêm nhân viên đầu tiên!</div>';
+  }).join('') : `<div class="empty card">${k.none}</div>`;
 
-  document.getElementById('sCount').textContent = emps.length;
-  document.getElementById('sTotal').textContent = vnd(grand);
-  document.getElementById('sPaid').textContent = vnd(hist.filter(h=>h.type==='paid').reduce((s,h)=>s+h.amount,0));
+  box.querySelectorAll('input[id^="amt-"],input[id^="dt-"]').forEach(i => { if(saved[i.id]!==undefined){ i.value = saved[i.id]; if(i.type==='date') dpSync(i); } });
+  if(act){ const el = document.getElementById(act); if(el) el.focus(); }
+
+  document.getElementById('cnt-'+c).textContent = items.length;
+  document.getElementById('tot-'+c).textContent = vnd(grand);
+  document.getElementById('paid-'+c).textContent = vnd(hist.filter(h=>(h.coll||'employees')===c && h.type==='paid').reduce((s,h)=>s+h.amount,0));
+}
+function render(){
+  const hist = Object.values(data.history).sort((a,b)=>b.time-a.time);
+  Object.keys(CFG).forEach(c => renderColl(c, hist));
   document.getElementById('hist').innerHTML = hist.length ? hist.map(h=>`
-    <tr><td class="hd">${fmtDate(h.time)}<span>${fmtHM(h.time)}</span></td><td>${esc(h.empName)}</td>
+    <tr><td class="hd">${fmtDate(h.time)}<span>${fmtHM(h.time)}</span></td><td>${CFG[h.coll||'employees'].icon} ${esc(h.empName)}</td>
     <td><span class="tag ${LABEL[h.type][1]}">${LABEL[h.type][0]}</span></td><td><b>${vnd(h.amount)}</b></td></tr>`).join('')
     : '<tr><td colspan="4" class="empty">Chưa có lịch sử</td></tr>';
-
-  if(keep){ const el = document.getElementById(keep.id); if(el){ el.value = keep.v; el.focus(); } }
 }
 
 store.init(render);
