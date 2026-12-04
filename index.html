@@ -35,6 +35,7 @@ button:active{transform:scale(.97)}
 .pay.edit{background:var(--bg);border-radius:8px;padding:9px}
 .pay .ed{display:flex;gap:8px;flex:1;flex-wrap:wrap}.t-edit{background:var(--warn)}
 .pays{margin-top:12px}
+.top .name{cursor:pointer;user-select:none}.chev{display:inline-block;width:1em;color:var(--muted)}.cnt{font-weight:500;font-size:.8rem;color:var(--muted);margin-left:4px}
 .tabs{display:flex;gap:6px;margin-bottom:14px;background:var(--card);padding:5px;border-radius:12px;border:1px solid var(--line)}
 .tabs{overflow-x:auto}.tabs button{flex:1 0 auto;white-space:nowrap;background:transparent;color:var(--muted)}
 .tabs button.on{background:var(--pri);color:#fff}
@@ -259,9 +260,16 @@ function renderColl(c, hist){
   box.innerHTML = items.length ? items.map(([id,e])=>{
     const pays = Object.entries(e.payments||{}).sort((a,b)=>b[1].createdAt-a[1].createdAt);
     const total = pays.reduce((s,[,p])=>s+p.amount,0); grand += total;
+    const key = c+'|'+id, open = openCards.has(key), tp = Math.max(1, Math.ceil(pays.length/PAGE));
+    const pgn = Math.min(Math.max(payPages.get(key)||0, 0), tp-1); payPages.set(key, pgn);
+    const body = !open ? '' : `<div class="pays">
+      ${pays.length ? pays.slice(pgn*PAGE, pgn*PAGE+PAGE).map(([pid,p])=>payRow(c,id,pid,p)).join('') : '<div class="empty">Chưa có khoản tiền nào</div>'}
+      </div>
+      ${tp>1 ? `<div class="pager"><button class="ghost" onclick="payPg('${c}','${id}',-1)" ${pgn<=0?'disabled':''}>‹ Trước</button><span>Trang ${pgn+1}/${tp}</span><button class="ghost" onclick="payPg('${c}','${id}',1)" ${pgn>=tp-1?'disabled':''}>Sau ›</button></div>` : ''}
+      <div style="margin-top:10px;text-align:right"><button class="ghost" onclick="delEmp('${c}','${id}')">${k.del}</button></div>`;
     return `<div class="card">
       <div class="top">
-        <div class="name"><h3>${k.icon} ${esc(e.name)}</h3></div>
+        <div class="name" onclick="toggleCard('${c}','${id}')" title="Bấm để xem / ẩn các khoản"><h3><span class="chev">${open?'▾':'▸'}</span> ${k.icon} ${esc(e.name)} <span class="cnt">(${pays.length} khoản)</span></h3></div>
         <div class="tot"><div class="total"><small>${k.tot}</small>${vnd(total)}</div></div>
         <div class="add">
           ${dpHtml(`dt-${c}-${id}`, today, "Ngày nhập")}
@@ -269,10 +277,7 @@ function renderColl(c, hist){
           <button onclick="addPay('${c}','${id}')">+ Thêm</button>
         </div>
       </div>
-      <div class="pays">
-      ${pays.length ? pays.map(([pid,p])=>payRow(c,id,pid,p)).join('') : '<div class="empty">Chưa có khoản tiền nào</div>'}
-      </div>
-      <div style="margin-top:10px;text-align:right"><button class="ghost" onclick="delEmp('${c}','${id}')">${k.del}</button></div>
+      ${body}
     </div>`;
   }).join('') : `<div class="empty card">${k.none}</div>`;
 
@@ -283,7 +288,9 @@ function renderColl(c, hist){
   document.getElementById('tot-'+c).textContent = vnd(grand);
   document.getElementById('paid-'+c).textContent = vnd(hist.filter(h=>(h.coll||'employees')===c && h.type==='paid').reduce((s,h)=>s+h.amount,0));
 }
-const PAGE = 5, pages = new Map();
+const PAGE = 5, pages = new Map(), openCards = new Set(), payPages = new Map();
+function toggleCard(c, id){ const k = c+'|'+id; openCards.has(k) ? openCards.delete(k) : openCards.add(k); render(); }
+function payPg(c, id, d){ const k = c+'|'+id; payPages.set(k, (payPages.get(k)||0)+d); render(); }
 function setHist(c){ histTab = c; render(); }
 function tg(el){ el.open ? opened.add(el.dataset.k) : opened.delete(el.dataset.k); }
 function delHist(keys){
