@@ -61,7 +61,7 @@ th{color:var(--muted);font-weight:600;font-size:.8rem}
 .grp{margin-bottom:10px}.grp summary{cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-weight:700;list-style:none}
 .grp summary::-webkit-details-marker{display:none}.grp summary::before{content:'▾';margin-right:6px;color:var(--muted)}
 .grp:not([open]) summary::before{content:'▸'}
-.grp summary small{font-weight:500;color:var(--muted)}.grp .scroll{margin-top:8px}
+.grp summary>span{flex:1;min-width:0}.grp summary small{font-weight:500;color:var(--muted)}.grp .scroll{margin-top:8px}
 #setup{display:none;background:#fef3c7;color:#78350f;padding:10px 16px;font-size:.85rem}
 @media(max-width:600px){.pay .btns{width:100%}.pay .btns button{flex:1}.pay .amt,.pay .dt{min-width:45%}.top .tot{text-align:left;min-width:100%;order:2}.top .add{order:3;min-width:100%;flex-wrap:wrap}.top .add .dp{width:100%}main{padding:10px}}
 </style>
@@ -99,7 +99,7 @@ const firebaseConfig = {
 /* ==================================================== */
 
 const useFb = !!(firebaseConfig.apiKey && firebaseConfig.databaseURL && window.firebase);
-let data = {employees:{}, orders:{}, guests:{}, history:{}}, histTab = 'employees', closed = new Set();
+let data = {employees:{}, orders:{}, guests:{}, history:{}}, histTab = 'employees', opened = new Set();
 let db, ROOT = 'luong', editing = null;
 const norm = v => ({employees:v.employees||{}, orders:v.orders||{}, guests:v.guests||{}, history:v.history||{}});
 
@@ -277,7 +277,7 @@ function renderColl(c, hist){
   document.getElementById('paid-'+c).textContent = vnd(hist.filter(h=>(h.coll||'employees')===c && h.type==='paid').reduce((s,h)=>s+h.amount,0));
 }
 function setHist(c){ histTab = c; render(); }
-function tg(el){ el.open ? closed.delete(el.dataset.k) : closed.add(el.dataset.k); }
+function tg(el){ el.open ? opened.add(el.dataset.k) : opened.delete(el.dataset.k); }
 function renderHist(hist){
   document.getElementById('hsub').innerHTML = Object.keys(CFG).map(c =>
     `<button class="${c===histTab?'on':''}" onclick="setHist('${c}')">${CFG[c].icon} ${CFG[c].title} (${hist.filter(h=>(h.coll||'employees')===c).length})</button>`).join('');
@@ -286,7 +286,7 @@ function renderHist(hist){
   const names = Object.keys(groups);
   document.getElementById('hist').innerHTML = names.length ? names.map(n => {
     const rows = groups[n], paid = rows.filter(h=>h.type==='paid').reduce((s,h)=>s+h.amount,0), key = histTab+'|'+n;
-    return `<details class="card grp" data-k="${esc(key)}" ${closed.has(key)?'':'open'} ontoggle="tg(this)">
+    return `<details class="card grp" data-k="${esc(key)}" ${opened.has(key)?'open':''} ontoggle="tg(this)">
       <summary><span>${CFG[histTab].icon} ${esc(n)}</span><small>${rows.length} lượt · Đã thanh toán: <b style="color:var(--ok)">${vnd(paid)}</b></small></summary>
       <div class="scroll"><table><thead><tr><th>Ngày / Giờ</th><th>Hành động</th><th>Số tiền</th></tr></thead><tbody>
       ${rows.map(h=>`<tr><td class="hd">${fmtDate(h.time)}<span>${fmtHM(h.time)}</span></td>
