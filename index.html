@@ -74,14 +74,16 @@ th{color:var(--muted);font-weight:600;font-size:.8rem}
 <header><h1>💼 Quản Lý Tiền Lương</h1><span class="badge" id="mode">…</span></header>
 <main>
   <div class="tabs">
-    <button id="b-emp" class="on" onclick="tab('emp')">👥 Nhân viên</button>
+    <button id="b-emp" class="on" onclick="tab('emp')">👥 Toa CK</button>
     <button id="b-ord" onclick="tab('ord')">📦 Đơn chưa thanh toán</button>
     <button id="b-kl" onclick="tab('kl')">🛍️ Khách Lẻ HN</button>
+    <button id="b-tc" onclick="tab('tc')">🔧 Tiền Công Thợ</button>
     <button id="b-hist" onclick="tab('hist')">🕘 Lịch sử</button>
   </div>
   <div id="tab-emp" class="tabpane on"></div>
   <div id="tab-ord" class="tabpane"></div>
   <div id="tab-kl" class="tabpane"></div>
+  <div id="tab-tc" class="tabpane"></div>
   <div id="tab-hist" class="tabpane"><div class="tabs" id="hsub"></div><div id="hist"></div></div>
 </main>
 
@@ -102,9 +104,9 @@ const firebaseConfig = {
 /* ==================================================== */
 
 const useFb = !!(firebaseConfig.apiKey && firebaseConfig.databaseURL && window.firebase);
-let data = {employees:{}, orders:{}, guests:{}, history:{}}, histTab = 'employees', opened = new Set();
+let data = {employees:{}, orders:{}, guests:{}, workers:{}, history:{}}, histTab = 'employees', opened = new Set();
 let db, ROOT = 'luong', editing = null;
-const norm = v => ({employees:v.employees||{}, orders:v.orders||{}, guests:v.guests||{}, history:v.history||{}});
+const norm = v => ({employees:v.employees||{}, orders:v.orders||{}, guests:v.guests||{}, workers:v.workers||{}, history:v.history||{}});
 
 const store = {
   init(render){
@@ -150,11 +152,12 @@ function dpHtml(id, value, title){
 function dpSync(el){ el.parentNode.querySelector('.dtxt').textContent = viDate(el.value); }
 
 const CFG = {
-  employees:{title:'Nhân viên',tab:'emp',icon:'👤',ph:'Tên nhân viên mới',add:'+ Thêm Nhân Viên',tot:'Tổng tiền đã nhận',none:'Chưa có nhân viên. Hãy thêm nhân viên đầu tiên!',del:'Xóa nhân viên',cnt:'Số nhân viên',noun:'nhân viên'},
+  employees:{title:'Toa CK',tab:'emp',icon:'👤',ph:'Tên nhân viên mới',add:'+ Thêm Nhân Viên',tot:'Tổng tiền đã nhận',none:'Chưa có nhân viên. Hãy thêm nhân viên đầu tiên!',del:'Xóa nhân viên',cnt:'Số nhân viên',noun:'nhân viên'},
   orders:{title:'Đơn chưa thanh toán',tab:'ord',icon:'📦',ph:'Tên đơn / khách hàng mới',add:'+ Thêm Đơn',tot:'Tổng tiền chưa thanh toán',none:'Chưa có đơn nào. Hãy thêm đơn đầu tiên!',del:'Xóa đơn',cnt:'Số đơn',noun:'đơn'},
-  guests:{tab:'kl',icon:'🛍️',ph:'Tên khách lẻ mới',add:'+ Thêm Khách',tot:'Tổng tiền chưa thanh toán',none:'Chưa có khách lẻ nào. Hãy thêm khách đầu tiên!',del:'Xóa khách',cnt:'Số khách',noun:'khách',title:'Khách Lẻ HN'}
+  guests:{tab:'kl',icon:'🛍️',ph:'Tên khách lẻ mới',add:'+ Thêm Khách',tot:'Tổng tiền chưa thanh toán',none:'Chưa có khách lẻ nào. Hãy thêm khách đầu tiên!',del:'Xóa khách',cnt:'Số khách',noun:'khách',title:'Khách Lẻ HN'},
+  workers:{title:'Tiền Công Thợ',tab:'tc',icon:'🔧',ph:'Tên thợ mới',add:'+ Thêm Thợ',tot:'Tổng tiền công chưa thanh toán',none:'Chưa có thợ nào. Hãy thêm thợ đầu tiên!',del:'Xóa thợ',cnt:'Số thợ',noun:'thợ'}
 };
-const TABS = ['emp','ord','kl','hist'];
+const TABS = ['emp','ord','kl','tc','hist'];
 
 function shell(c){ const k = CFG[c]; return `
   <div class="card"><div class="row">
@@ -283,18 +286,22 @@ function renderColl(c, hist){
 const PAGE = 5, pages = new Map();
 function setHist(c){ histTab = c; render(); }
 function tg(el){ el.open ? opened.add(el.dataset.k) : opened.delete(el.dataset.k); }
+function delHist(keys){
+  if(!confirm('Xóa dòng này khỏi lịch sử?')) return;
+  keys.split(',').forEach(k => store.set('history/'+k, null));
+}
 function pg(el, d){ pages.set(el.dataset.k, (pages.get(el.dataset.k)||0) + d); render(); }
 
 /* Gộp "Thêm khoản" + "Đã thanh toán/Đã xóa" của cùng một khoản thành 1 dòng */
 function mergeEntries(rows){
   const asc = rows.slice().sort((a,b)=>a.time-b.time), out = [];
   asc.forEach(h => {
-    if(h.type==='add') out.push({pid:h.pid, amount:h.amount, addT:h.time, end:null});
-    else if(h.type==='edit') out.push({edit:true, amount:h.amount, addT:h.time, end:null});
+    if(h.type==='add') out.push({pid:h.pid, amount:h.amount, addT:h.time, end:null, keys:[h._k]});
+    else if(h.type==='edit') out.push({edit:true, amount:h.amount, addT:h.time, end:null, keys:[h._k]});
     else {
       let e = (h.pid && out.find(x=>x.pid===h.pid && !x.end)) || out.find(x=>!x.edit && !x.end && !x.pid && x.amount===h.amount);
-      if(!e){ e = {pid:h.pid, amount:h.amount, addT:null, end:null}; out.push(e); }
-      e.end = {type:h.type, t:h.time};
+      if(!e){ e = {pid:h.pid, amount:h.amount, addT:null, end:null, keys:[]}; out.push(e); }
+      e.end = {type:h.type, t:h.time}; e.keys.push(h._k);
     }
   });
   return out.sort((a,b)=>(b.end?b.end.t:b.addT)-(a.end?a.end.t:a.addT));
@@ -318,7 +325,7 @@ function renderHist(hist){
     const paid = g.entries.filter(e=>e.end && e.end.type==='paid').reduce((s,e)=>s+e.amount,0);
     const rows = g.entries.slice(page*PAGE, page*PAGE+PAGE).map(e => {
       const tag = e.edit ? LABEL.edit : e.end ? LABEL[e.end.type] : ['Chưa thanh toán','t-pend'];
-      return `<tr>${cell(e.addT)}${cell(e.end && e.end.t)}<td><span class="tag ${tag[1]}">${tag[0]}</span></td><td><b>${vnd(e.amount)}</b></td></tr>`;
+      return `<tr>${cell(e.addT)}${cell(e.end && e.end.t)}<td><span class="tag ${tag[1]}">${tag[0]}</span></td><td><b>${vnd(e.amount)}</b></td><td><button class="ghost" title="Xóa dòng" onclick="delHist('${e.keys.join(',')}')">🗑</button></td></tr>`;
     }).join('');
     const pager = total>1 ? `<div class="pager">
       <button class="ghost" data-k="${esc(key)}" onclick="pg(this,-1)" ${page<=0?'disabled':''}>‹ Trước</button>
@@ -326,11 +333,11 @@ function renderHist(hist){
       <button class="ghost" data-k="${esc(key)}" onclick="pg(this,1)" ${page>=total-1?'disabled':''}>Sau ›</button></div>` : '';
     return `<details class="card grp" data-k="${esc(key)}" ${opened.has(key)?'open':''} ontoggle="tg(this)">
       <summary><span>${CFG[histTab].icon} ${esc(g.name)}</span><small>${g.entries.length} khoản · Đã thanh toán: <b style="color:var(--ok)">${vnd(paid)}</b></small></summary>
-      <div class="scroll"><table><thead><tr><th>Ngày thêm</th><th>Ngày thanh toán / xóa</th><th>Trạng thái</th><th>Số tiền</th></tr></thead><tbody>${rows}</tbody></table></div>${pager}</details>`;
+      <div class="scroll"><table><thead><tr><th>Ngày thêm</th><th>Ngày thanh toán / xóa</th><th>Trạng thái</th><th>Số tiền</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>${pager}</details>`;
   }).join('') : '<div class="empty card">Chưa có lịch sử</div>';
 }
 function render(){
-  const hist = Object.values(data.history).sort((a,b)=>b.time-a.time);
+  const hist = Object.entries(data.history).map(([k,h])=>({...h,_k:k})).sort((a,b)=>b.time-a.time);
   Object.keys(CFG).forEach(c => renderColl(c, hist));
   renderHist(hist);
 }
