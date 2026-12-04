@@ -61,6 +61,9 @@ th{color:var(--muted);font-weight:600;font-size:.8rem}
 .grp{margin-bottom:10px}.grp summary{cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-weight:700;list-style:none}
 .grp summary::-webkit-details-marker{display:none}.grp summary::before{content:'▾';margin-right:6px;color:var(--muted)}
 .grp:not([open]) summary::before{content:'▸'}
+.t-pend{background:var(--warn)}
+.pager{display:flex;justify-content:center;align-items:center;gap:12px;margin-top:10px;font-size:.85rem;color:var(--muted)}
+.pager button{padding:6px 12px}button:disabled{opacity:.4;cursor:default}
 .grp summary>span{flex:1;min-width:0}.grp summary small{font-weight:500;color:var(--muted)}.grp .scroll{margin-top:8px}
 #setup{display:none;background:#fef3c7;color:#78350f;padding:10px 16px;font-size:.85rem}
 @media(max-width:600px){.pay .btns{width:100%}.pay .btns button{flex:1}.pay .amt,.pay .dt{min-width:45%}.top .tot{text-align:left;min-width:100%;order:2}.top .add{order:3;min-width:100%;flex-wrap:wrap}.top .add .dp{width:100%}main{padding:10px}}
@@ -185,7 +188,7 @@ function addEmp(c){
 function delEmp(c, id){
   const e = data[c][id];
   if(confirm(`Xóa ${CFG[c].noun} "${e.name}" cùng các khoản chưa thanh toán?`)){
-    Object.values(e.payments||{}).forEach(p => log('deleted', c, e.name, p.amount));
+    Object.entries(e.payments||{}).forEach(([pid,p]) => log('deleted', c, e.name, p.amount, null, pid));
     store.set(`${c}/${id}`, null);
   }
 }
@@ -193,19 +196,20 @@ function addPay(c, id){
   const inp = document.getElementById(`amt-${c}-${id}`), dt = document.getElementById(`dt-${c}-${id}`), amount = parseMoney(inp.value);
   if(!amount) return inp.focus();
   const e = data[c][id], ts = dt.value ? fromInputDate(dt.value) : Date.now();
-  store.set(`${c}/${id}/payments/${store.key()}`, {amount, createdAt: ts});
-  log('add', c, e.name, amount, Date.now());
+  const pid = store.key();
+  store.set(`${c}/${id}/payments/${pid}`, {amount, createdAt: ts});
+  log('add', c, e.name, amount, Date.now(), pid);
   inp.value = ''; dt.value = toInputDate(Date.now()); dpSync(dt);
 }
 function markPaid(c, eid, pid){
   const e = data[c][eid], p = e.payments[pid];
-  log('paid', c, e.name, p.amount);
+  log('paid', c, e.name, p.amount, null, pid);
   store.set(`${c}/${eid}/payments/${pid}`, null);
 }
 function delPay(c, eid, pid){
   const e = data[c][eid], p = e.payments[pid];
   if(!confirm(`Xóa khoản ${vnd(p.amount)}?`)) return;
-  log('deleted', c, e.name, p.amount);
+  log('deleted', c, e.name, p.amount, null, pid);
   store.set(`${c}/${eid}/payments/${pid}`, null);
 }
 function startEdit(c, eid, pid){ editing = {c, eid, pid}; render(); }
@@ -216,10 +220,10 @@ function saveEdit(){
   if(!amount || !d) return;
   editing = null;
   store.set(`${c}/${eid}/payments/${pid}`, {amount, createdAt: fromInputDate(d, p.createdAt)});
-  log('edit', c, e.name, amount);
+  log('edit', c, e.name, amount, null, pid);
 }
-function log(type, coll, name, amount, time){
-  store.set('history/'+store.key(), {type, coll, empName: name, amount, time: time||Date.now()});
+function log(type, coll, name, amount, time, pid){
+  store.set('history/'+store.key(), {type, coll, empName: name, amount, pid: pid||null, time: time||Date.now()});
 }
 function fmtInput(el){ const n = parseMoney(el.value); el.value = n ? new Intl.NumberFormat('vi-VN').format(n) : ''; }
 
@@ -276,22 +280,53 @@ function renderColl(c, hist){
   document.getElementById('tot-'+c).textContent = vnd(grand);
   document.getElementById('paid-'+c).textContent = vnd(hist.filter(h=>(h.coll||'employees')===c && h.type==='paid').reduce((s,h)=>s+h.amount,0));
 }
+const PAGE = 5, pages = new Map();
 function setHist(c){ histTab = c; render(); }
 function tg(el){ el.open ? opened.add(el.dataset.k) : opened.delete(el.dataset.k); }
+function pg(el, d){ pages.set(el.dataset.k, (pages.get(el.dataset.k)||0) + d); render(); }
+
+/* Gộp "Thêm khoản" + "Đã thanh toán/Đã xóa" của cùng một khoản thành 1 dòng */
+function mergeEntries(rows){
+  const asc = rows.slice().sort((a,b)=>a.time-b.time), out = [];
+  asc.forEach(h => {
+    if(h.type==='add') out.push({pid:h.pid, amount:h.amount, addT:h.time, end:null});
+    else if(h.type==='edit') out.push({edit:true, amount:h.amount, addT:h.time, end:null});
+    else {
+      let e = (h.pid && out.find(x=>x.pid===h.pid && !x.end)) || out.find(x=>!x.edit && !x.end && !x.pid && x.amount===h.amount);
+      if(!e){ e = {pid:h.pid, amount:h.amount, addT:null, end:null}; out.push(e); }
+      e.end = {type:h.type, t:h.time};
+    }
+  });
+  return out.sort((a,b)=>(b.end?b.end.t:b.addT)-(a.end?a.end.t:a.addT));
+}
+function groupBy(c, hist){
+  const g = {};
+  hist.filter(h=>(h.coll||'employees')===c).forEach(h => (g[h.empName] = g[h.empName]||[]).push(h));
+  const res = Object.keys(g).map(n => ({name:n, entries:mergeEntries(g[n])}));
+  const last = x => Math.max(...x.entries.map(e=>e.end?e.end.t:e.addT));
+  return res.sort((a,b)=>last(b)-last(a));
+}
+const cell = t => t ? `<td class="hd">${fmtDate(t)}<span>${fmtHM(t)}</span></td>` : '<td style="color:var(--muted)">—</td>';
 function renderHist(hist){
+  const all = {}; Object.keys(CFG).forEach(c => all[c] = groupBy(c, hist));
   document.getElementById('hsub').innerHTML = Object.keys(CFG).map(c =>
-    `<button class="${c===histTab?'on':''}" onclick="setHist('${c}')">${CFG[c].icon} ${CFG[c].title} (${hist.filter(h=>(h.coll||'employees')===c).length})</button>`).join('');
-  const list = hist.filter(h => (h.coll||'employees')===histTab), groups = {};
-  list.forEach(h => (groups[h.empName] = groups[h.empName]||[]).push(h));   // hist đã sắp mới → cũ
-  const names = Object.keys(groups);
-  document.getElementById('hist').innerHTML = names.length ? names.map(n => {
-    const rows = groups[n], paid = rows.filter(h=>h.type==='paid').reduce((s,h)=>s+h.amount,0), key = histTab+'|'+n;
+    `<button class="${c===histTab?'on':''}" onclick="setHist('${c}')">${CFG[c].icon} ${CFG[c].title} (${all[c].reduce((s,g)=>s+g.entries.length,0)})</button>`).join('');
+  const groups = all[histTab];
+  document.getElementById('hist').innerHTML = groups.length ? groups.map(g => {
+    const key = histTab+'|'+g.name, total = Math.max(1, Math.ceil(g.entries.length/PAGE));
+    const page = Math.min(Math.max(pages.get(key)||0, 0), total-1); pages.set(key, page);
+    const paid = g.entries.filter(e=>e.end && e.end.type==='paid').reduce((s,e)=>s+e.amount,0);
+    const rows = g.entries.slice(page*PAGE, page*PAGE+PAGE).map(e => {
+      const tag = e.edit ? LABEL.edit : e.end ? LABEL[e.end.type] : ['Chưa thanh toán','t-pend'];
+      return `<tr>${cell(e.addT)}${cell(e.end && e.end.t)}<td><span class="tag ${tag[1]}">${tag[0]}</span></td><td><b>${vnd(e.amount)}</b></td></tr>`;
+    }).join('');
+    const pager = total>1 ? `<div class="pager">
+      <button class="ghost" data-k="${esc(key)}" onclick="pg(this,-1)" ${page<=0?'disabled':''}>‹ Trước</button>
+      <span>Trang ${page+1}/${total}</span>
+      <button class="ghost" data-k="${esc(key)}" onclick="pg(this,1)" ${page>=total-1?'disabled':''}>Sau ›</button></div>` : '';
     return `<details class="card grp" data-k="${esc(key)}" ${opened.has(key)?'open':''} ontoggle="tg(this)">
-      <summary><span>${CFG[histTab].icon} ${esc(n)}</span><small>${rows.length} lượt · Đã thanh toán: <b style="color:var(--ok)">${vnd(paid)}</b></small></summary>
-      <div class="scroll"><table><thead><tr><th>Ngày / Giờ</th><th>Hành động</th><th>Số tiền</th></tr></thead><tbody>
-      ${rows.map(h=>`<tr><td class="hd">${fmtDate(h.time)}<span>${fmtHM(h.time)}</span></td>
-        <td><span class="tag ${LABEL[h.type][1]}">${LABEL[h.type][0]}</span></td><td><b>${vnd(h.amount)}</b></td></tr>`).join('')}
-      </tbody></table></div></details>`;
+      <summary><span>${CFG[histTab].icon} ${esc(g.name)}</span><small>${g.entries.length} khoản · Đã thanh toán: <b style="color:var(--ok)">${vnd(paid)}</b></small></summary>
+      <div class="scroll"><table><thead><tr><th>Ngày thêm</th><th>Ngày thanh toán / xóa</th><th>Trạng thái</th><th>Số tiền</th></tr></thead><tbody>${rows}</tbody></table></div>${pager}</details>`;
   }).join('') : '<div class="empty card">Chưa có lịch sử</div>';
 }
 function render(){
