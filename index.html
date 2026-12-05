@@ -227,7 +227,19 @@ function seedSales(force){
   store.setMany(upd);
 }
 function reseedSales(){ if(confirm('Thêm lại các người mua ban đầu còn thiếu (kèm doanh số 2026)?')) seedSales(true); }
-function seedAll(){ seedWorkers(); seedSales(); }
+function seedEmp(force){
+  if(!force && data.meta.empFromWorkers) return;
+  const names = Object.values(data.workers).map(e => e.name);
+  if(!force && !data.meta.workersSeeded2) SEED.forEach(([n]) => names.push(n));
+  const have = new Set(Object.values(data.employees).map(e => e.name.trim().toLowerCase()));
+  const upd = {'meta/empFromWorkers': true}; let t = Date.now();
+  [...new Set(names)].forEach(n => { if(!have.has(n.trim().toLowerCase())) upd['employees/'+store.key()] = {name:n, createdAt:t++}; });
+  store.setMany(upd);
+}
+function reseedEmp(){ if(confirm('Thêm các nhân viên từ Tiền Công Thợ còn thiếu vào Toa CK?')) seedEmp(true); }
+function seedAll(){ seedWorkers(); seedSales(); seedEmp(); }
+let onlyData = true; const pinned = new Set();
+function setOD(v){ onlyData = v; render(); }
 function reseedWorkers(){ if(confirm('Thêm lại các nhân viên ban đầu còn thiếu vào danh sách?')) seedWorkers(true); }
 CFG.sales = {title:'Bán Hàng',tab:'bh',icon:'🛒',ph:'Tên người mua mới',add:'+ Thêm Người Mua',tot:'Tổng doanh số',none:'Chưa có người mua nào. Hãy thêm người mua đầu tiên!',del:'Xóa người mua',cnt:'Số người mua',noun:'người mua'};
 const NOPAID = c => c==='workers' || c==='sales';
@@ -243,13 +255,14 @@ const TABS = ['emp','ord','kl','tc','bh','hist'];
 
 function shell(c){
   const k = CFG[c], isW = c==='workers', isS = c==='sales', np = NOPAID(c);
-  const yearbar = `<div class="yearbar"><button class="ghost" onclick="setYear(year-1)">‹</button><select id="yr-${c}" onchange="setYear(+this.value)"></select><button class="ghost" onclick="setYear(year+1)">›</button><span style="color:var(--muted);font-size:.85rem">Quản lý theo năm</span></div>`;
-  const search = np ? `<div class="card" style="margin-bottom:10px"><div class="row"><input id="q-${c}" type="search" placeholder="🔍 Tìm theo tên (không cần gõ dấu) · Enter để nhập tiền nhanh" oninput="setQ('${c}',this.value)" onkeydown="if(event.key==='Enter')quickPick('${c}')">${isS?`<select class="sel" onchange="sortS=this.value;render()"><option value="rev">Xếp: Doanh số</option><option value="qty">Xếp: Số lượng</option><option value="name">Xếp: Tên A-Z</option></select><input type="number" min="0" placeholder="Doanh số ≥ (triệu)" oninput="minS=+this.value||0;render()" style="max-width:190px">`:''}</div></div>` : '';
+  const yearbar = `<div class="yearbar"><button class="ghost" onclick="setYear(year-1)">‹</button><select id="yr-${c}" onchange="setYear(+this.value)"></select><button class="ghost" onclick="setYear(year+1)">›</button><label style="font-size:.85rem;color:var(--muted);display:flex;align-items:center;gap:5px;cursor:pointer"><input type="checkbox" id="od-${c}" checked onchange="setOD(this.checked)" style="width:auto"> Chỉ hiện dòng có dữ liệu</label></div>`;
+  const search = `<div class="card" style="margin-bottom:10px"><div class="row"><input id="q-${c}" type="search" placeholder="🔍 Tìm theo tên (không cần gõ dấu) · Enter để nhập tiền nhanh" oninput="setQ('${c}',this.value)" onkeydown="if(event.key==='Enter')quickPick('${c}')">${isS?`<select class="sel" onchange="sortS=this.value;render()"><option value="rev">Xếp: Doanh số</option><option value="qty">Xếp: Số lượng</option><option value="name">Xếp: Tên A-Z</option></select><input type="number" min="0" placeholder="Doanh số ≥ (triệu)" oninput="minS=+this.value||0;render()" style="max-width:190px">`:''}</div></div>`;
   const add = `<div class="card"><div class="row">
     <input id="new-${c}" placeholder="${k.ph}" onkeydown="if(event.key==='Enter')addEmp('${c}')">
     ${isW?`<select class="sel" id="newgrp-${c}">${GROUPS.map(g=>`<option value="${g.id}">${g.icon} ${g.name}</option>`).join('')}</select>`:''}
     <button onclick="addEmp('${c}')">${k.add}</button>
     ${isW?`<button class="ghost" onclick="reseedWorkers()" title="Thêm lại các nhân viên ban đầu còn thiếu">↻ Nạp danh sách thợ</button><button class="ghost" onclick="exportCsv('workers')">⬇ Xuất CSV lương</button>`:''}
+    ${c==='employees'?`<button class="ghost" onclick="reseedEmp()" title="Thêm nhân viên từ Tiền Công Thợ còn thiếu">↻ Lấy danh sách từ Tiền Công Thợ</button>`:''}
     ${isS?`<button class="ghost" onclick="reseedSales()" title="Thêm lại người mua ban đầu còn thiếu">↻ Nạp danh sách người mua</button>`:''}
   </div></div>`;
   const summary = `<div class="summary">
@@ -289,7 +302,8 @@ function addEmp(c){
   if(!name) return el.focus();
   const rec = {name, createdAt: Date.now()};
   if(c==='workers') rec.group = document.getElementById('newgrp-workers').value;
-  store.set(`${c}/${store.key()}`, rec);
+  const nid = store.key(); pinned.add(nid);
+  store.set(`${c}/${nid}`, rec);
   el.value = '';
 }
 function delEmp(c, id){
@@ -490,7 +504,7 @@ function renderMonthly(rows){
   const cell = v => `<td style="text-align:right">${v ? fmtN(Math.round(v/1000)) : '·'}</td>`, sum = a => a.reduce((x,y)=>x+y,0), all = Array(12).fill(0);
   let body = '';
   GROUPS.forEach(g => {
-    const list = rows.filter(r=>grpOf(r.e)===g.id).map(r=>({n:r.e.name, m:mon(r.e)})), gm = Array(12).fill(0);
+    const list = rows.filter(r=>grpOf(r.e)===g.id).map(r=>({n:r.e.name, m:mon(r.e)})).filter(x => !onlyData || sum(x.m)>0), gm = Array(12).fill(0);
     list.forEach(x => x.m.forEach((v,i) => gm[i] += v)); gm.forEach((v,i) => all[i] += v);
     body += `<tr style="background:var(--bg);font-weight:800"><td>${g.icon} ${g.name}</td>${gm.map(cell).join('')}${cell(sum(gm))}</tr>` + list.map(x=>`<tr><td>${esc(x.n)}</td>${x.m.map(cell).join('')}${cell(sum(x.m))}</tr>`).join('');
   });
@@ -522,8 +536,9 @@ function renderColl(c, hist){
   const rows = Object.entries(data[c]).map(([id,e]) => { const ps = inYear(e); return {id, e, ps, t: ps.reduce((s,p)=>s+p.amount,0), q: ps.reduce((s,p)=>s+(p.qty||0),0)}; });
   rows.sort(c==='sales' && sortS==='qty' ? (a,b)=>b.q-a.q : c==='sales' && sortS==='name' ? (a,b)=>a.e.name.localeCompare(b.e.name,'vi') : np ? (a,b)=>b.t-a.t || (a.e.createdAt||0)-(b.e.createdAt||0) : (a,b)=>(a.e.createdAt||0)-(b.e.createdAt||0));
   const grand = rows.reduce((s,r)=>s+r.t,0), gq = rows.reduce((s,r)=>s+r.q,0);
-  const qs = np ? fold(searchQ[c]) : '';
-  const shown = rows.filter(r => (!qs || fold(r.e.name).includes(qs)) && (c!=='sales' || r.t >= minS*1e6));
+  const qs = fold(searchQ[c]);
+  document.getElementById('od-'+c).checked = onlyData;
+  const shown = rows.filter(r => (!qs || fold(r.e.name).includes(qs)) && (c!=='sales' || r.t >= minS*1e6) && (qs || !onlyData || r.ps.length || pinned.has(r.id)));
   visible[c] = shown.map(r=>r.id);
   const items = rows;
   const box = document.getElementById('list-'+c);
@@ -531,19 +546,19 @@ function renderColl(c, hist){
   const act = document.activeElement && document.activeElement.id;
   const perNow = perLabel(c), resetDates = lastPer[c]!==perNow; lastPer[c] = perNow;
   const card = r => cardHtml(c, r.id, r.e, yr).html;
-  const noMatch = `<div class="empty card">Không tìm thấy "${esc(searchQ[c]||'')}"</div>`;
+  const noMatch = `<div class="empty card">${qs ? `Không tìm thấy "${esc(searchQ[c]||'')}"` : `Chưa có dữ liệu trong ${perNow}. Bỏ chọn "Chỉ hiện dòng có dữ liệu" để xem tất cả.`}</div>`;
 
   if(isW){
     const secs = GROUPS.map(g => {
       const all = rows.filter(r=>grpOf(r.e)===g.id), list = shown.filter(r=>grpOf(r.e)===g.id);
-      if(qs && !list.length) return '';
+      if((qs || onlyData) && !list.length) return '';
       const gt = all.reduce((s,r)=>s+r.t,0);
-      return `<section><div class="ghead"><h2>${g.icon} ${g.name} <small>(${all.length} nhân viên)</small></h2><b>${vnd(gt)}</b></div>
+      return `<section><div class="ghead"><h2>${g.icon} ${g.name} <small>(${list.length} nhân viên)</small></h2><b>${vnd(gt)}</b></div>
         <div class="grid">${list.map(card).join('') || '<div class="empty card">Chưa có nhân viên trong mục này</div>'}</div></section>`;
     }).join('');
     box.innerHTML = secs || noMatch;
   } else {
-    box.innerHTML = shown.length ? shown.map(card).join('') : (qs ? noMatch : `<div class="empty card">${k.none}</div>`);
+    box.innerHTML = shown.length ? shown.map(card).join('') : (rows.length ? noMatch : `<div class="empty card">${k.none}</div>`);
   }
   if(c==='sales'){ renderPbar(); renderSalesDetail(shown, grand); renderInsights(rows, grand); }
   if(isW) renderMonthly(rows);
