@@ -26,7 +26,7 @@ button:active{transform:scale(.97)}
 .top{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .top .name{flex:1;min-width:160px}.top .name h3{margin:0;font-size:1.05rem}
 .top .tot{min-width:170px;text-align:right}
-.top .add{display:flex;gap:8px;flex:1;min-width:280px;max-width:520px}
+.top .add{flex-wrap:wrap;display:flex;gap:8px;flex:1;min-width:280px;max-width:520px}
 :root{color-scheme:light dark}
 .dp{position:relative;display:inline-flex;align-items:center;gap:7px;flex:0 0 auto;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:.92rem;font-weight:700;cursor:pointer;white-space:nowrap;transition:border-color .15s}
 .dp:hover,.dp:focus-within{border-color:var(--pri)}
@@ -85,12 +85,14 @@ select.sel{padding:8px 11px;border:1px solid var(--line);border-radius:8px;backg
     <button id="b-ord" onclick="tab('ord')">📦 Đơn chưa thanh toán</button>
     <button id="b-kl" onclick="tab('kl')">🛍️ Khách Lẻ HN</button>
     <button id="b-tc" onclick="tab('tc')">🔧 Tiền Công Thợ</button>
+    <button id="b-bh" onclick="tab('bh')">🛒 Bán Hàng</button>
     <button id="b-hist" onclick="tab('hist')">🕘 Lịch sử</button>
   </div>
   <div id="tab-emp" class="tabpane on"></div>
   <div id="tab-ord" class="tabpane"></div>
   <div id="tab-kl" class="tabpane"></div>
   <div id="tab-tc" class="tabpane"></div>
+  <div id="tab-bh" class="tabpane"></div>
   <div id="tab-hist" class="tabpane"><div class="tabs" id="hsub"></div><div id="hist"></div></div>
 </main>
 
@@ -111,9 +113,9 @@ const firebaseConfig = {
 /* ==================================================== */
 
 const useFb = !!(firebaseConfig.apiKey && firebaseConfig.databaseURL && window.firebase);
-let data = {employees:{}, orders:{}, guests:{}, workers:{}, history:{}, meta:{}}, histTab = 'employees', opened = new Set();
+let data = {employees:{}, orders:{}, guests:{}, workers:{}, sales:{}, history:{}, meta:{}}, histTab = 'employees', opened = new Set();
 let db, ROOT = 'luong', editing = null;
-const norm = v => ({employees:v.employees||{}, orders:v.orders||{}, guests:v.guests||{}, workers:v.workers||{}, history:v.history||{}, meta:v.meta||{}});
+const norm = v => ({employees:v.employees||{}, orders:v.orders||{}, guests:v.guests||{}, workers:v.workers||{}, sales:v.sales||{}, history:v.history||{}, meta:v.meta||{}});
 
 const store = {
   init(render){
@@ -121,14 +123,14 @@ const store = {
     if(useFb){
       firebase.initializeApp(firebaseConfig);
       db = firebase.database().ref(ROOT);
-      db.on('value', s => { data = norm(s.val()||{}); render(); if(!seedDone){ seedDone = true; seedWorkers(); } });
+      db.on('value', s => { data = norm(s.val()||{}); render(); if(!seedDone){ seedDone = true; seedAll(); } });
       document.getElementById('mode').textContent = '🟢 Firebase realtime';
     } else {
       try{ data = norm(JSON.parse(localStorage.getItem(ROOT))||{}); }catch(e){}
       document.getElementById('setup').style.display = 'block';
       document.getElementById('mode').textContent = '🟠 Chế độ thử nghiệm';
       window.addEventListener('storage', () => { try{ data = norm(JSON.parse(localStorage.getItem(ROOT))||{}); render(); }catch(e){} });
-      seedDone = true; seedWorkers();
+      seedDone = true; seedAll();
       render();
     }
   },
@@ -198,21 +200,48 @@ function seedWorkers(force){
   });
   store.setMany(upd);
 }
+function seedSales(force){
+  if(!force && data.meta.salesSeeded) return;
+  const upd = {'meta/salesSeeded': true};
+  const have = new Set(Object.values(data.sales).map(e => e.name.trim().toLowerCase()));
+  let t = Date.now();
+  const when = new Date(2026,11,5,12).getTime();
+  SALES_SEED.forEach(([name,amount,qty]) => {
+    if(have.has(name.toLowerCase())) return;
+    upd['sales/'+store.key()] = {name, createdAt: t++, payments: {[store.key()]: {amount, qty, createdAt: when, note: 'Tổng hợp năm 2026'}}};
+  });
+  store.setMany(upd);
+}
+function reseedSales(){ if(confirm('Thêm lại các người mua ban đầu còn thiếu (kèm doanh số 2026)?')) seedSales(true); }
+function seedAll(){ seedWorkers(); seedSales(); }
 function reseedWorkers(){ if(confirm('Thêm lại các nhân viên ban đầu còn thiếu vào danh sách?')) seedWorkers(true); }
-const TABS = ['emp','ord','kl','tc','hist'];
+CFG.sales = {title:'Bán Hàng',tab:'bh',icon:'🛒',ph:'Tên người mua mới',add:'+ Thêm Người Mua',tot:'Tổng doanh số',none:'Chưa có người mua nào. Hãy thêm người mua đầu tiên!',del:'Xóa người mua',cnt:'Số người mua',noun:'người mua'};
+const NOPAID = c => c==='workers' || c==='sales';
+const fmtN = n => new Intl.NumberFormat('vi-VN').format(n||0);
+const SALES_SEED = [
+ ['Cô Thảo',918991000,25000],['Chú Lợi',4236628000,95000],['Mẹ Oanh',2007304000,30000],['Hằng',574496728,1700],
+ ['Trung Tuyền',663320000,14000],['Chị Phụng',786610000,18500],['Bác Mộng',227720000,4600],['Chú Nhũi',855504000,2600],
+ ['Diễm Ngọc',9913504044,301000],['Gò công',197100000,3000],['Hạnh Hà',1005360000,48000],['Út CL',267840000,5000],
+ ['HDLX',228760000,8600],['A Nhã',75000000,2000],['Bà huệ',405780000,10500],['Cẩm Hồng SG',120621000,3050],
+ ['Minh Quyên',127610000,770],['Bán Lẻ',3810275000,30000],['Cô Thu',96960000,1200],['Bibo',326260000,38000]
+];
+const TABS = ['emp','ord','kl','tc','bh','hist'];
 
-function shell(c){ const k = CFG[c], isW = c==='workers'; return `
+function shell(c){ const k = CFG[c], isW = c==='workers', isS = c==='sales', np = NOPAID(c); return `
   <div class="yearbar"><button class="ghost" onclick="setYear(year-1)">‹</button><select id="yr-${c}" onchange="setYear(+this.value)"></select><button class="ghost" onclick="setYear(year+1)">›</button><span style="color:var(--muted);font-size:.85rem">Quản lý theo năm</span></div>
+  ${np?`<div class="card" style="margin-bottom:10px"><div class="row"><input id="q-${c}" type="search" placeholder="🔍 Tìm theo tên (không cần gõ dấu) · Enter để nhập tiền nhanh" oninput="setQ('${c}',this.value)" onkeydown="if(event.key==='Enter')quickPick('${c}')"></div></div>`:''}
   <div class="card"><div class="row">
     <input id="new-${c}" placeholder="${k.ph}" onkeydown="if(event.key==='Enter')addEmp('${c}')">
     ${isW?`<select class="sel" id="newgrp-${c}">${GROUPS.map(g=>`<option value="${g.id}">${g.icon} ${g.name}</option>`).join('')}</select>`:''}
     <button onclick="addEmp('${c}')">${k.add}</button>
     ${isW?`<button class="ghost" onclick="reseedWorkers()" title="Thêm lại các nhân viên ban đầu còn thiếu">↻ Nạp danh sách thợ</button>`:''}
+    ${isS?`<button class="ghost" onclick="reseedSales()" title="Thêm lại người mua ban đầu còn thiếu">↻ Nạp danh sách người mua</button>`:''}
   </div></div>
   <div class="summary">
     <div class="card"><small>${k.cnt}</small><b id="cnt-${c}">0</b></div>
     <div class="card"><small id="tl-${c}">Tổng chưa thanh toán</small><b id="tot-${c}" style="color:var(--warn)">0 ₫</b></div>
-    ${isW?'':`<div class="card"><small id="pl-${c}">Tổng đã thanh toán</small><b id="paid-${c}" style="color:var(--ok)">0 ₫</b></div>`}
+    ${isS?`<div class="card"><small id="sq-l-${c}">Tổng số lượng hàng</small><b id="sq-${c}">0</b></div>`:''}
+    ${np?'':`<div class="card"><small id="pl-${c}">Tổng đã thanh toán</small><b id="paid-${c}" style="color:var(--ok)">0 ₫</b></div>`}
   </div>
   <div id="list-${c}" class="${isW?'':'grid'}"></div>`; }
 Object.keys(CFG).forEach(c => document.getElementById('tab-'+CFG[c].tab).innerHTML = shell(c));
@@ -242,15 +271,23 @@ function delEmp(c, id){
     store.set(`${c}/${id}`, null);
   }
 }
+const searchQ = {}, visible = {};
+const fold = t => String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/đ/g,'d').trim();
+function setQ(c,v){ searchQ[c] = v; render(); }
+function quickPick(c){
+  const id = (visible[c]||[])[0]; if(!id) return;
+  const el = document.getElementById(`amt-${c}-${id}`);
+  if(el){ el.scrollIntoView({block:'center',behavior:'smooth'}); el.focus(); }
+}
 function setYear(y){ year = y; render(); }
-function startEmpEdit(id){ empEdit = id; openCards.add('workers|'+id); render(); }
+function startEmpEdit(c,id){ empEdit = c+'|'+id; openCards.add(c+'|'+id); render(); }
 function cancelEmpEdit(){ empEdit = null; render(); }
-function saveEmpEdit(id){
-  const name = document.getElementById('ee-name').value.trim(), group = document.getElementById('ee-grp').value;
+function saveEmpEdit(c,id){
+  const name = document.getElementById('ee-name').value.trim(), ge = document.getElementById('ee-grp'), group = ge && ge.value;
   if(!name) return document.getElementById('ee-name').focus();
-  const old = data.workers[id].name, upd = {};
-  upd[`workers/${id}/name`] = name; upd[`workers/${id}/group`] = group;
-  if(old!==name) Object.entries(data.history).forEach(([k,h]) => { if(h.coll==='workers' && h.empName===old) upd[`history/${k}/empName`] = name; });
+  const old = data[c][id].name, upd = {};
+  upd[`${c}/${id}/name`] = name; if(ge) upd[`${c}/${id}/group`] = group;
+  if(old!==name) Object.entries(data.history).forEach(([k,h]) => { if(h.coll===c && h.empName===old) upd[`history/${k}/empName`] = name; });
   empEdit = null; store.setMany(upd);
 }
 function addPay(c, id){
@@ -258,7 +295,10 @@ function addPay(c, id){
   if(!amount) return inp.focus();
   const e = data[c][id], ts = dt.value ? fromInputDate(dt.value) : Date.now();
   const pid = store.key();
-  store.set(`${c}/${id}/payments/${pid}`, {amount, createdAt: ts});
+  const rec = {amount, createdAt: ts}, qe = document.getElementById(`qty-${c}-${id}`);
+  if(qe) rec.qty = parseMoney(qe.value);
+  store.set(`${c}/${id}/payments/${pid}`, rec);
+  if(qe) qe.value = '';
   log('add', c, e.name, amount, Date.now(), pid);
   inp.value = ''; dt.value = toInputDate(Date.now()); dpSync(dt);
 }
@@ -280,7 +320,9 @@ function saveEdit(){
   const amount = parseMoney(document.getElementById('ed-amt').value), d = document.getElementById('ed-dt').value;
   if(!amount || !d) return;
   editing = null;
-  store.set(`${c}/${eid}/payments/${pid}`, {amount, createdAt: fromInputDate(d, p.createdAt)});
+  const rec = {...p, amount, createdAt: fromInputDate(d, p.createdAt)}, qe = document.getElementById('ed-qty');
+  if(qe) rec.qty = parseMoney(qe.value);
+  store.set(`${c}/${eid}/payments/${pid}`, rec);
   log('edit', c, e.name, amount, null, pid);
 }
 function log(type, coll, name, amount, time, pid){
@@ -294,13 +336,14 @@ function payRow(c, id, pid, p){
   if(editing && editing.c===c && editing.eid===id && editing.pid===pid) return `
     <div class="pay edit"><div class="ed">
       <input id="ed-amt" inputmode="numeric" value="${new Intl.NumberFormat('vi-VN').format(p.amount)}" oninput="fmtInput(this)" onkeydown="if(event.key==='Enter')saveEdit()">
+      ${c==='sales'?`<input id="ed-qty" inputmode="numeric" placeholder="Số lượng" value="${p.qty?fmtN(p.qty):''}" oninput="fmtInput(this)" onkeydown="if(event.key==='Enter')saveEdit()">`:''}
       ${dpHtml("ed-dt", toInputDate(p.createdAt), "Ngày nhập")}
     </div><div class="btns"><button class="ok" onclick="saveEdit()">Lưu</button><button class="ghost" onclick="cancelEdit()">Hủy</button></div></div>`;
   return `
     <div class="pay">
-      <div class="amt">${vnd(p.amount)}</div><div class="dt">📅 ${fmtDate(p.createdAt)}</div>
+      <div class="amt">${vnd(p.amount)}</div><div class="dt">📅 ${fmtDate(p.createdAt)}${c==='sales'?`<span>📦 ${fmtN(p.qty)} sản phẩm${p.note?' · '+esc(p.note):''}</span>`:''}</div>
       <div class="btns">
-        ${c==='workers'?'':`<button class="ok" onclick="markPaid('${c}','${id}','${pid}')">✔ Đã Thanh Toán</button>`}
+        ${NOPAID(c)?'':`<button class="ok" onclick="markPaid('${c}','${id}','${pid}')">✔ Đã Thanh Toán</button>`}
         <button class="ghost" onclick="startEdit('${c}','${id}','${pid}')">✎ Sửa</button>
         <button class="bad" onclick="delPay('${c}','${id}','${pid}')">Xóa</button>
       </div>
@@ -309,65 +352,76 @@ function payRow(c, id, pid, p){
 function cardHtml(c, id, e, yr){
   const k = CFG[c], today = (yr && yr!==new Date().getFullYear()) ? `${yr}-01-01` : toInputDate(Date.now());
   const pays = Object.entries(e.payments||{}).filter(([,p])=>!yr || new Date(p.createdAt).getFullYear()===yr).sort((a,b)=>b[1].createdAt-a[1].createdAt);
-  const total = pays.reduce((s,[,p])=>s+p.amount,0);
+  const total = pays.reduce((s,[,p])=>s+p.amount,0), qtyT = pays.reduce((s,[,p])=>s+(p.qty||0),0);
   const key = c+'|'+id, open = openCards.has(key), tp = Math.max(1, Math.ceil(pays.length/PAGE));
   const pgn = Math.min(Math.max(payPages.get(key)||0, 0), tp-1); payPages.set(key, pgn);
-  const isW = c==='workers';
-  const eform = isW && empEdit===id ? `<div class="eform">
-      <input id="ee-name" value="${esc(e.name)}" placeholder="Tên nhân viên" onkeydown="if(event.key==='Enter')saveEmpEdit('${id}')">
-      <select class="sel" id="ee-grp">${GROUPS.map(g=>`<option value="${g.id}" ${grpOf(e)===g.id?'selected':''}>${g.icon} ${g.name}</option>`).join('')}</select>
-      <button class="ok" onclick="saveEmpEdit('${id}')">Lưu</button><button class="ghost" onclick="cancelEmpEdit()">Hủy</button></div>` : '';
+  const isW = c==='workers', canEdit = isW || c==='sales';
+  const eform = canEdit && empEdit===c+'|'+id ? `<div class="eform">
+      <input id="ee-name" value="${esc(e.name)}" placeholder="Tên nhân viên" onkeydown="if(event.key==='Enter')saveEmpEdit('${c}','${id}')">
+      ${isW?`<select class="sel" id="ee-grp">${GROUPS.map(g=>`<option value="${g.id}" ${grpOf(e)===g.id?'selected':''}>${g.icon} ${g.name}</option>`).join('')}</select>`:''}
+      <button class="ok" onclick="saveEmpEdit('${c}','${id}')">Lưu</button><button class="ghost" onclick="cancelEmpEdit()">Hủy</button></div>` : '';
   const body = !open ? '' : `${eform}<div class="pays">
       ${pays.length ? pays.slice(pgn*PAGE, pgn*PAGE+PAGE).map(([pid,p])=>payRow(c,id,pid,p)).join('') : `<div class="empty">${yr?`Chưa có khoản lương nào trong năm ${yr}`:'Chưa có khoản tiền nào'}</div>`}
       </div>
       ${tp>1 ? `<div class="pager"><button class="ghost" onclick="payPg('${c}','${id}',-1)" ${pgn<=0?'disabled':''}>‹ Trước</button><span>Trang ${pgn+1}/${tp}</span><button class="ghost" onclick="payPg('${c}','${id}',1)" ${pgn>=tp-1?'disabled':''}>Sau ›</button></div>` : ''}
-      <div style="margin-top:10px;text-align:right;display:flex;gap:8px;justify-content:flex-end">${isW?`<button class="ghost" onclick="startEmpEdit('${id}')">✎ Sửa nhân viên</button>`:''}<button class="ghost" onclick="delEmp('${c}','${id}')">${k.del}</button></div>`;
+      <div style="margin-top:10px;text-align:right;display:flex;gap:8px;justify-content:flex-end">${canEdit?`<button class="ghost" onclick="startEmpEdit('${c}','${id}')">✎ Sửa ${k.noun}</button>`:''}<button class="ghost" onclick="delEmp('${c}','${id}')">${k.del}</button></div>`;
   const html = `<div class="card">
       <div class="top">
         <div class="name" onclick="toggleCard('${c}','${id}')" title="Bấm để xem / ẩn các khoản"><h3><span class="chev">${open?'▾':'▸'}</span> ${k.icon} ${esc(e.name)} <span class="cnt">(${pays.length} khoản${yr?' · '+yr:''})</span></h3></div>
-        <div class="tot"><div class="total"><small>${k.tot}${yr?' năm '+yr:''}</small>${vnd(total)}</div></div>
+        <div class="tot"><div class="total"><small>${k.tot}${yr?' năm '+yr:''}</small>${vnd(total)}${c==='sales'?`<small style="margin-top:2px">📦 ${fmtN(qtyT)} sản phẩm</small>`:''}</div></div>
         <div class="add">
           ${dpHtml(`dt-${c}-${id}`, today, "Ngày nhập")}
-          <input id="amt-${c}-${id}" inputmode="numeric" placeholder="Nhập số tiền (VNĐ)" oninput="fmtInput(this)" onkeydown="if(event.key==='Enter')addPay('${c}','${id}')">
+ <input id="amt-${c}-${id}" inputmode="numeric" placeholder="Nhập số tiền (VNĐ)" oninput="fmtInput(this)" onkeydown="if(event.key==='Enter')addPay('${c}','${id}')">
+          ${c==='sales'?`<input id="qty-${c}-${id}" inputmode="numeric" placeholder="Số lượng hàng" oninput="fmtInput(this)" onkeydown="if(event.key==='Enter')addPay('${c}','${id}')">`:''}
           <button onclick="addPay('${c}','${id}')">+ Thêm</button>
         </div>
       </div>
       ${body}
     </div>`;
-  return {html, total};
+  return {html, total, qty: qtyT};
 }
 function renderColl(c, hist){
-  const k = CFG[c], isW = c==='workers', yr = year;
-  const items = Object.entries(data[c]).sort((a,b)=>(a[1].createdAt||0)-(b[1].createdAt||0));
-  let grand = 0;
+  const k = CFG[c], isW = c==='workers', np = NOPAID(c), yr = year;
+  const inYear = e => Object.values(e.payments||{}).filter(p => new Date(p.createdAt).getFullYear()===yr);
+  const rows = Object.entries(data[c]).map(([id,e]) => { const ps = inYear(e); return {id, e, t: ps.reduce((s,p)=>s+p.amount,0), q: ps.reduce((s,p)=>s+(p.qty||0),0)}; });
+  rows.sort(np ? (a,b)=>b.t-a.t || (a.e.createdAt||0)-(b.e.createdAt||0) : (a,b)=>(a.e.createdAt||0)-(b.e.createdAt||0));
+  const grand = rows.reduce((s,r)=>s+r.t,0), gq = rows.reduce((s,r)=>s+r.q,0);
+  const qs = np ? fold(searchQ[c]) : '';
+  const shown = qs ? rows.filter(r => fold(r.e.name).includes(qs)) : rows;
+  visible[c] = shown.map(r=>r.id);
+  const items = rows;
   const box = document.getElementById('list-'+c);
   const saved = {}; box.querySelectorAll('input[id]').forEach(i => saved[i.id] = i.value);
   const act = document.activeElement && document.activeElement.id;
+  const card = r => cardHtml(c, r.id, r.e, yr).html;
+  const noMatch = `<div class="empty card">Không tìm thấy "${esc(searchQ[c]||'')}"</div>`;
 
   if(isW){
-    box.innerHTML = GROUPS.map(g => {
-      const list = items.filter(([,e])=>grpOf(e)===g.id); let gt = 0;
-      const cards = list.map(([id,e])=>{ const r = cardHtml(c,id,e,yr); gt += r.total; return r.html; }).join('');
-      grand += gt;
-      return `<section><div class="ghead"><h2>${g.icon} ${g.name} <small>(${list.length} nhân viên)</small></h2><b>${vnd(gt)}</b></div>
-        <div class="grid">${cards || '<div class="empty card">Chưa có nhân viên trong mục này</div>'}</div></section>`;
+    const secs = GROUPS.map(g => {
+      const all = rows.filter(r=>grpOf(r.e)===g.id), list = shown.filter(r=>grpOf(r.e)===g.id);
+      if(qs && !list.length) return '';
+      const gt = all.reduce((s,r)=>s+r.t,0);
+      return `<section><div class="ghead"><h2>${g.icon} ${g.name} <small>(${all.length} nhân viên)</small></h2><b>${vnd(gt)}</b></div>
+        <div class="grid">${list.map(card).join('') || '<div class="empty card">Chưa có nhân viên trong mục này</div>'}</div></section>`;
     }).join('');
+    box.innerHTML = secs || noMatch;
   } else {
-    box.innerHTML = items.length ? items.map(([id,e])=>{ const r = cardHtml(c,id,e,yr); grand += r.total; return r.html; }).join('') : `<div class="empty card">${k.none}</div>`;
+    box.innerHTML = shown.length ? shown.map(card).join('') : (qs ? noMatch : `<div class="empty card">${k.none}</div>`);
   }
   const yrs = new Set([new Date().getFullYear(), year]);
   Object.keys(CFG).forEach(cc => Object.values(data[cc]).forEach(e => Object.values(e.payments||{}).forEach(p => yrs.add(new Date(p.createdAt).getFullYear()))));
   hist.forEach(h => yrs.add(new Date(h.time).getFullYear()));
   document.getElementById('yr-'+c).innerHTML = [...yrs].sort((a,b)=>b-a).map(y=>`<option value="${y}" ${y===year?'selected':''}>Năm ${y}</option>`).join('');
   document.getElementById('tl-'+c).textContent = (isW ? 'Lương chưa thanh toán' : k.tot) + ' năm ' + year;
-  if(!isW) document.getElementById('pl-'+c).textContent = 'Tổng đã thanh toán năm ' + year;
+  if(!np) document.getElementById('pl-'+c).textContent = 'Tổng đã thanh toán năm ' + year;
 
-  box.querySelectorAll('input[id^="amt-"],input[id^="dt-"]').forEach(i => { if(saved[i.id]!==undefined){
+  box.querySelectorAll('input[id^="amt-"],input[id^="dt-"],input[id^="qty-"]').forEach(i => { if(saved[i.id]!==undefined){
     if(i.type==='date' && yr && saved[i.id].slice(0,4)!==String(yr)) return;
     i.value = saved[i.id]; if(i.type==='date') dpSync(i); } });
   if(act){ const el = document.getElementById(act); if(el) el.focus(); }
 
   document.getElementById('cnt-'+c).textContent = items.length;
+  const sq = document.getElementById('sq-'+c); if(sq){ sq.textContent = fmtN(gq); document.getElementById('sq-l-'+c).textContent = 'Tổng số lượng hàng năm '+year; }
   document.getElementById('tot-'+c).textContent = vnd(grand);
   const pe = document.getElementById('paid-'+c); if(pe) pe.textContent = vnd(hist.filter(h=>(h.coll||'employees')===c && h.type==='paid' && (!yr || new Date(h.time).getFullYear()===yr)).reduce((s,h)=>s+h.amount,0));
 }
