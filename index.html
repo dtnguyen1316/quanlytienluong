@@ -214,19 +214,30 @@ function seedWorkers(force){
   });
   store.setMany(upd);
 }
+const SALES_2025 = {'Cô Thảo':924215000,'Chú Lợi':4858153000,'Mẹ Oanh':2184867000,'Hằng':745100000,'Trung Tuyền':607175000,'Chị Phụng':548220000,'Bác Mộng':399650000,'Chú Nhũi':1071569000,'Diễm Ngọc':13111533000,'Gò công':22180000,'Hạnh Hà':43390000,'Út CL':348120000,'HDLX':300010000,'A Nhã':166532000,'Bà huệ':561473000,'Cẩm Hồng SG':384379000,'Minh Quyên':146170000,'Bán Lẻ':554000000,'Cô Thu':68530000,'Bibo':0};
+const NOTE25 = 'Tổng hợp năm 2025';
 function seedSales(force){
-  if(!force && data.meta.salesSeeded) return;
-  const upd = {'meta/salesSeeded': true};
-  const have = new Set(Object.values(data.sales).map(e => e.name.trim().toLowerCase()));
+  const do26 = force || !data.meta.salesSeeded, do25 = force || !data.meta.sales2025Seeded;
+  if(!do26 && !do25) return;
+  const upd = {'meta/salesSeeded': true, 'meta/sales2025Seeded': true};
+  const have = {}; Object.entries(data.sales).forEach(([id,e]) => have[e.name.trim().toLowerCase()] = id);
   let t = Date.now();
-  const when = new Date(2026,11,5,12).getTime();
+  const w26 = new Date(2026,11,5,12).getTime(), w25 = new Date(2025,11,31,12).getTime();
   SALES_SEED.forEach(([name,amount,qty]) => {
-    if(have.has(name.toLowerCase())) return;
-    upd['sales/'+store.key()] = {name, createdAt: t++, payments: {[store.key()]: {amount, qty, createdAt: when, note: 'Tổng hợp năm 2026'}}};
+    const id = have[name.toLowerCase()], a25 = SALES_2025[name] || 0;
+    if(id){
+      if(do25 && a25 > 0 && !Object.values(data.sales[id].payments||{}).some(p => p.note===NOTE25))
+        upd[`sales/${id}/payments/${store.key()}`] = {amount: a25, qty: 0, createdAt: w25, note: NOTE25};
+      return;
+    }
+    if(!do26) return;
+    const payments = {[store.key()]: {amount, qty, createdAt: w26, note: 'Tổng hợp năm 2026'}};
+    if(do25 && a25 > 0) payments[store.key()] = {amount: a25, qty: 0, createdAt: w25, note: NOTE25};
+    upd['sales/'+store.key()] = {name, createdAt: t++, payments};
   });
   store.setMany(upd);
 }
-function reseedSales(){ if(confirm('Thêm lại các người mua ban đầu còn thiếu (kèm doanh số 2026)?')) seedSales(true); }
+function reseedSales(){ if(confirm('Thêm lại người mua còn thiếu và doanh số 2025 chưa có?')) seedSales(true); }
 function seedEmp(force){
   if(!force && data.meta.empFromWorkers) return;
   const names = Object.values(data.workers).map(e => e.name);
