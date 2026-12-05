@@ -92,8 +92,8 @@ select.sel{padding:8px 11px;border:1px solid var(--line);border-radius:8px;backg
     <button id="b-emp" class="on" onclick="tab('emp')">👥 Toa CK</button>
     <button id="b-ord" onclick="tab('ord')">📦 Đơn chưa thanh toán</button>
     <button id="b-kl" onclick="tab('kl')">🛍️ Khách Lẻ HN</button>
-    <button id="b-tc" onclick="tab('tc')">🔧 Tiền Công Thợ</button>
-    <button id="b-bh" onclick="tab('bh')">🛒 Bán Hàng</button>
+    <button id="b-tc" style="display:none" onclick="tab('tc')">🔧 Tiền Công Thợ</button>
+    <button id="b-bh" style="display:none" onclick="tab('bh')">🛒 Bán Hàng</button>
     <button id="b-hist" onclick="tab('hist')">🕘 Lịch sử</button>
   </div>
   <div id="tab-emp" class="tabpane on"></div>
@@ -305,7 +305,7 @@ function tab(n){
   });
   location.hash = n;
 }
-const h0 = location.hash.slice(1); if(TABS.includes(h0)) setTimeout(()=>tab(h0));
+const h0 = location.hash.slice(1); if(TABS.includes(h0) && h0!=='tc' && h0!=='bh') setTimeout(()=>tab(h0));
 
 /* --- Hành động --- */
 function addEmp(c){
