@@ -78,13 +78,15 @@ select.sel{padding:8px 11px;border:1px solid var(--line);border-radius:8px;backg
 .ents{padding:0 4px 8px 28px}.er{display:flex;gap:12px;justify-content:space-between;padding:5px 0;font-size:.88rem;border-bottom:1px dashed var(--line);flex-wrap:wrap}.er span:first-child{flex:1;min-width:120px}.er span{color:var(--muted)}.er b{color:var(--text)}
 .dh{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px}.dh small{color:var(--muted)}
 .dtot{display:flex;justify-content:space-between;padding-top:10px;border-top:2px solid var(--line);font-weight:800}
+#toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#1f2937;color:#fff;padding:10px 14px;border-radius:10px;display:none;z-index:50;gap:12px;align-items:center;box-shadow:0 4px 18px #0006;max-width:92vw}
+.hb{background:transparent;color:#fff;border:1px solid #fff8;padding:5px 10px;font-size:.78rem}
 #setup{display:none;background:#fef3c7;color:#78350f;padding:10px 16px;font-size:.85rem}
 @media(max-width:600px){.pay .btns{width:100%}.pay .btns button{flex:1}.pay .amt,.pay .dt{min-width:45%}.top .tot{text-align:left;min-width:100%;order:2}.top .add{order:3;min-width:100%;flex-wrap:wrap}.top .add .dp{width:100%}main{padding:10px}}
 </style>
 </head>
 <body>
 <div id="setup">⚠️ Chưa cấu hình Firebase – đang chạy chế độ thử nghiệm (lưu trên trình duyệt). Điền <code>firebaseConfig</code> trong file để dùng realtime.</div>
-<header><h1>💼 Quản Lý Tiền Lương</h1><span class="badge" id="mode">…</span></header>
+<header><h1>💼 Quản Lý Tiền Lương</h1><span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><button class="hb" onclick="backup()">⬇ Sao lưu</button><button class="hb" onclick="document.getElementById('rf').click()">⬆ Khôi phục</button><input type="file" id="rf" accept=".json" hidden onchange="restore(this)"><span class="badge" id="mode">…</span></span></header>
 <main>
   <div class="tabs">
     <button id="b-emp" class="on" onclick="tab('emp')">👥 Toa CK</button>
@@ -102,6 +104,7 @@ select.sel{padding:8px 11px;border:1px solid var(--line);border-radius:8px;backg
   <div id="tab-hist" class="tabpane"><div class="tabs" id="hsub"></div><div id="hist"></div></div>
 </main>
 
+<div id="toast"></div>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script>
@@ -141,6 +144,11 @@ const store = {
     }
   },
   key(){ return useFb ? db.push().key : Date.now().toString(36)+Math.random().toString(36).slice(2,6); },
+  replace(o){
+    const v = norm(o);
+    if(useFb) return db.set(v);
+    data = v; localStorage.setItem(ROOT, JSON.stringify(data)); this.render();
+  },
   setMany(upd){
     if(useFb) return db.update(upd);
     Object.entries(upd).forEach(([path,val]) => {
@@ -236,12 +244,12 @@ const TABS = ['emp','ord','kl','tc','bh','hist'];
 function shell(c){
   const k = CFG[c], isW = c==='workers', isS = c==='sales', np = NOPAID(c);
   const yearbar = `<div class="yearbar"><button class="ghost" onclick="setYear(year-1)">‹</button><select id="yr-${c}" onchange="setYear(+this.value)"></select><button class="ghost" onclick="setYear(year+1)">›</button><span style="color:var(--muted);font-size:.85rem">Quản lý theo năm</span></div>`;
-  const search = np ? `<div class="card" style="margin-bottom:10px"><div class="row"><input id="q-${c}" type="search" placeholder="🔍 Tìm theo tên (không cần gõ dấu) · Enter để nhập tiền nhanh" oninput="setQ('${c}',this.value)" onkeydown="if(event.key==='Enter')quickPick('${c}')"></div></div>` : '';
+  const search = np ? `<div class="card" style="margin-bottom:10px"><div class="row"><input id="q-${c}" type="search" placeholder="🔍 Tìm theo tên (không cần gõ dấu) · Enter để nhập tiền nhanh" oninput="setQ('${c}',this.value)" onkeydown="if(event.key==='Enter')quickPick('${c}')">${isS?`<select class="sel" onchange="sortS=this.value;render()"><option value="rev">Xếp: Doanh số</option><option value="qty">Xếp: Số lượng</option><option value="name">Xếp: Tên A-Z</option></select><input type="number" min="0" placeholder="Doanh số ≥ (triệu)" oninput="minS=+this.value||0;render()" style="max-width:190px">`:''}</div></div>` : '';
   const add = `<div class="card"><div class="row">
     <input id="new-${c}" placeholder="${k.ph}" onkeydown="if(event.key==='Enter')addEmp('${c}')">
     ${isW?`<select class="sel" id="newgrp-${c}">${GROUPS.map(g=>`<option value="${g.id}">${g.icon} ${g.name}</option>`).join('')}</select>`:''}
     <button onclick="addEmp('${c}')">${k.add}</button>
-    ${isW?`<button class="ghost" onclick="reseedWorkers()" title="Thêm lại các nhân viên ban đầu còn thiếu">↻ Nạp danh sách thợ</button>`:''}
+    ${isW?`<button class="ghost" onclick="reseedWorkers()" title="Thêm lại các nhân viên ban đầu còn thiếu">↻ Nạp danh sách thợ</button><button class="ghost" onclick="exportCsv('workers')">⬇ Xuất CSV lương</button>`:''}
     ${isS?`<button class="ghost" onclick="reseedSales()" title="Thêm lại người mua ban đầu còn thiếu">↻ Nạp danh sách người mua</button>`:''}
   </div></div>`;
   const summary = `<div class="summary">
@@ -255,8 +263,8 @@ function shell(c){
   if(isS) return yearbar + summary + `
   <div class="tabs"><button id="bs-list" class="on" onclick="bhSub('list')">📋 Danh sách khách</button><button id="bs-filter" onclick="bhSub('filter')">🔎 Lọc doanh thu</button></div>
   <div id="sub-list" class="tabpane on">${search}${add}<div style="height:12px"></div>${list}</div>
-  <div id="sub-filter" class="tabpane"><div class="yearbar" id="pbar-${c}"></div><div id="detail-${c}"></div></div>`;
-  return yearbar + search + add + summary + list;
+  <div id="sub-filter" class="tabpane"><div class="yearbar" id="pbar-${c}"></div><div id="insights-${c}"></div><div id="detail-${c}"></div></div>`;
+  return yearbar + search + add + summary + list + (isW ? `<details class="card" style="margin-top:14px"><summary style="cursor:pointer;font-weight:700">📅 Bảng lương theo tháng (cả năm, nghìn ₫)</summary><div class="scroll" id="mtab-body" style="margin-top:8px"></div></details>` : '');
 }
 function bhSub(n){
   ['list','filter'].forEach(x => {
@@ -285,11 +293,10 @@ function addEmp(c){
   el.value = '';
 }
 function delEmp(c, id){
-  const e = data[c][id];
-  if(confirm(`Xóa ${CFG[c].noun} "${e.name}" cùng các khoản chưa thanh toán?`)){
-    Object.entries(e.payments||{}).forEach(([pid,p]) => log('deleted', c, e.name, p.amount, null, pid));
-    store.set(`${c}/${id}`, null);
-  }
+  const e = data[c][id], snap = JSON.parse(JSON.stringify(e)), hk = [];
+  Object.entries(e.payments||{}).forEach(([pid,p]) => hk.push(log('deleted', c, e.name, p.amount, null, pid)));
+  store.set(`${c}/${id}`, null);
+  toast(`Đã xóa ${CFG[c].noun} "${e.name}"`, () => { const u = {[`${c}/${id}`]: snap}; hk.forEach(k => u['history/'+k] = null); store.setMany(u); });
 }
 let smode = 'year', smonth = new Date().getMonth()+1, sday = toInputDate(Date.now());
 const lastPer = {};
@@ -325,6 +332,31 @@ function quickPick(c){
   const el = document.getElementById(`amt-${c}-${id}`);
   if(el){ el.scrollIntoView({block:'center',behavior:'smooth'}); el.focus(); }
 }
+let toastT;
+function toast(msg, undo){
+  const t = document.getElementById('toast'); t.innerHTML = esc(msg) + (undo ? ' <button class="ghost" style="color:#fff;border-color:#fff8">↩ Hoàn tác</button>' : '');
+  t.style.display = 'flex'; if(undo) t.querySelector('button').onclick = () => { undo(); t.style.display = 'none'; };
+  clearTimeout(toastT); toastT = setTimeout(() => t.style.display = 'none', 8000);
+}
+function dl(name, text, type){ const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text],{type})); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
+function backup(){ dl(`luong-backup-${toInputDate(Date.now())}.json`, JSON.stringify(data,null,1), 'application/json'); }
+function restore(inp){
+  const f = inp.files[0]; if(!f) return; const r = new FileReader();
+  r.onload = () => { try{ const o = JSON.parse(r.result);
+    if(o && typeof o==='object' && confirm('Khôi phục sẽ GHI ĐÈ toàn bộ dữ liệu hiện tại bằng file này. Tiếp tục?')) store.replace(o); }catch(e){ alert('File không hợp lệ'); } inp.value = ''; };
+  r.readAsText(f);
+}
+const csv = rows => '\ufeff' + rows.map(r => r.map(x => `"${String(x).replace(/"/g,'""')}"`).join(',')).join('\r\n');
+function exportCsv(c){
+  const sales = c==='sales', gname = e => GROUPS.find(g=>g.id===grpOf(e)).name;
+  const ents = Object.values(data[c]).map(e => ({e, ps: Object.values(e.payments||{}).filter(p=>inPer(c,p)).sort((a,b)=>a.createdAt-b.createdAt)})).filter(x=>x.ps.length);
+  const sum = ents.map(({e,ps}) => { const t = ps.reduce((s,p)=>s+p.amount,0), q = ps.reduce((s,p)=>s+(p.qty||0),0);
+    return sales ? [e.name, ps.length, q, t, q ? Math.round(t/q) : 0] : [gname(e), e.name, ps.length, t]; }).sort((a,b)=>b[sales?3:3]-a[sales?3:3]);
+  const det = []; ents.forEach(({e,ps}) => ps.forEach(p => det.push(sales ? [e.name, fmtDate(p.createdAt), p.qty||0, p.amount, p.note||''] : [gname(e), e.name, fmtDate(p.createdAt), p.amount, p.note||''])));
+  dl(`${c}-${perLabel(c).replace(/[\/ ]/g,'-')}.csv`, csv([['Kỳ: '+perLabel(c)], sales ? ['Khách hàng','Số khoản','Số lượng','Doanh thu','Đơn giá TB'] : ['Nhóm','Nhân viên','Số khoản','Tổng lương'], ...sum, [], sales ? ['Khách hàng','Ngày','Số lượng','Số tiền','Ghi chú'] : ['Nhóm','Nhân viên','Ngày','Số tiền','Ghi chú'], ...det]), 'text/csv');
+}
+const short = v => v>=1e9 ? (v/1e9).toFixed(2)+' tỷ' : Math.round(v/1e6)+' tr';
+let sortS = 'rev', minS = 0;
 function setYear(y){ year = y; if(sday.slice(0,4)!==String(y)) sday = y+sday.slice(4); render(); }
 function startEmpEdit(c,id){ empEdit = c+'|'+id; openCards.add(c+'|'+id); render(); }
 function cancelEmpEdit(){ empEdit = null; render(); }
@@ -343,7 +375,9 @@ function addPay(c, id){
   const pid = store.key();
   const rec = {amount, createdAt: ts}, qe = document.getElementById(`qty-${c}-${id}`);
   if(qe) rec.qty = parseMoney(qe.value);
+  const ne = document.getElementById(`note-${c}-${id}`); if(ne && ne.value.trim()) rec.note = ne.value.trim();
   store.set(`${c}/${id}/payments/${pid}`, rec);
+  if(ne) ne.value = '';
   if(qe) qe.value = '';
   log('add', c, e.name, amount, Date.now(), pid);
   inp.value = ''; dt.value = toInputDate(Date.now()); dpSync(dt);
@@ -354,10 +388,10 @@ function markPaid(c, eid, pid){
   store.set(`${c}/${eid}/payments/${pid}`, null);
 }
 function delPay(c, eid, pid){
-  const e = data[c][eid], p = e.payments[pid];
-  if(!confirm(`Xóa khoản ${vnd(p.amount)}?`)) return;
-  log('deleted', c, e.name, p.amount, null, pid);
+  const e = data[c][eid], p = JSON.parse(JSON.stringify(e.payments[pid]));
+  const hk = log('deleted', c, e.name, p.amount, null, pid);
   store.set(`${c}/${eid}/payments/${pid}`, null);
+  toast(`Đã xóa khoản ${vnd(p.amount)}`, () => store.setMany({[`${c}/${eid}/payments/${pid}`]: p, ['history/'+hk]: null}));
 }
 function startEdit(c, eid, pid){ editing = {c, eid, pid}; render(); }
 function cancelEdit(){ editing = null; render(); }
@@ -368,11 +402,14 @@ function saveEdit(){
   editing = null;
   const rec = {...p, amount, createdAt: fromInputDate(d, p.createdAt)}, qe = document.getElementById('ed-qty');
   if(qe) rec.qty = parseMoney(qe.value);
+  const ne = document.getElementById('ed-note'); if(ne){ if(ne.value.trim()) rec.note = ne.value.trim(); else delete rec.note; }
   store.set(`${c}/${eid}/payments/${pid}`, rec);
   log('edit', c, e.name, amount, null, pid);
 }
 function log(type, coll, name, amount, time, pid){
-  store.set('history/'+store.key(), {type, coll, empName: name, amount, pid: pid||null, time: time||Date.now()});
+  const k = store.key();
+  store.set('history/'+k, {type, coll, empName: name, amount, pid: pid||null, time: time||Date.now()});
+  return k;
 }
 function fmtInput(el){ const n = parseMoney(el.value); el.value = n ? new Intl.NumberFormat('vi-VN').format(n) : ''; }
 
@@ -382,12 +419,13 @@ function payRow(c, id, pid, p){
   if(editing && editing.c===c && editing.eid===id && editing.pid===pid) return `
     <div class="pay edit"><div class="ed">
       <input id="ed-amt" inputmode="numeric" value="${new Intl.NumberFormat('vi-VN').format(p.amount)}" oninput="fmtInput(this)" onkeydown="if(event.key==='Enter')saveEdit()">
+      ${NOPAID(c)?`<input id="ed-note" placeholder="Ghi chú" value="${esc(p.note||'')}" onkeydown="if(event.key==='Enter')saveEdit()">`:''}
       ${c==='sales'?`<input id="ed-qty" inputmode="numeric" placeholder="Số lượng" value="${p.qty?fmtN(p.qty):''}" oninput="fmtInput(this)" onkeydown="if(event.key==='Enter')saveEdit()">`:''}
       ${dpHtml("ed-dt", toInputDate(p.createdAt), "Ngày nhập")}
     </div><div class="btns"><button class="ok" onclick="saveEdit()">Lưu</button><button class="ghost" onclick="cancelEdit()">Hủy</button></div></div>`;
   return `
     <div class="pay">
-      <div class="amt">${vnd(p.amount)}</div><div class="dt">📅 ${fmtDate(p.createdAt)}${c==='sales'?`<span>📦 ${fmtN(p.qty)} sản phẩm${p.note?' · '+esc(p.note):''}</span>`:''}</div>
+      <div class="amt">${vnd(p.amount)}</div><div class="dt">📅 ${fmtDate(p.createdAt)}${c==='sales'?`<span>📦 ${fmtN(p.qty)} sản phẩm${p.note?' · '+esc(p.note):''}</span>`:(p.note?`<span>${esc(p.note)}</span>`:'')}</div>
       <div class="btns">
         ${NOPAID(c)?'':`<button class="ok" onclick="markPaid('${c}','${id}','${pid}')">✔ Đã Thanh Toán</button>`}
         <button class="ghost" onclick="startEdit('${c}','${id}','${pid}')">✎ Sửa</button>
@@ -419,6 +457,7 @@ function cardHtml(c, id, e, yr){
           ${dpHtml(`dt-${c}-${id}`, today, "Ngày nhập")}
  <input id="amt-${c}-${id}" inputmode="numeric" placeholder="Nhập số tiền (VNĐ)" oninput="fmtInput(this)" onkeydown="if(event.key==='Enter')addPay('${c}','${id}')">
           ${c==='sales'?`<input id="qty-${c}-${id}" inputmode="numeric" placeholder="Số lượng hàng" oninput="fmtInput(this)" onkeydown="if(event.key==='Enter')addPay('${c}','${id}')">`:''}
+          ${np?`<input id="note-${c}-${id}" placeholder="Ghi chú (tùy chọn)" onkeydown="if(event.key==='Enter')addPay('${c}','${id}')">`:''}
           <button onclick="addPay('${c}','${id}')">+ Thêm</button>
         </div>
       </div>
@@ -426,13 +465,44 @@ function cardHtml(c, id, e, yr){
     </div>`;
   return {html, total, qty: qtyT};
 }
+function renderInsights(rows, grand){
+  const el = document.getElementById('insights-sales'); if(!el) return;
+  const m = Array(12).fill(0), pd = new Date(sday+'T12:00:00'); pd.setDate(pd.getDate()-1);
+  const pm = smonth===1 ? 12 : smonth-1, py = smonth===1 ? year-1 : year, pds = toInputDate(pd.getTime());
+  let prev = 0;
+  Object.values(data.sales).forEach(e => Object.values(e.payments||{}).forEach(p => {
+    const d = new Date(p.createdAt), y = d.getFullYear();
+    if(y===year) m[d.getMonth()] += p.amount;
+    if(smode==='year' ? y===year-1 : smode==='month' ? (y===py && d.getMonth()+1===pm) : toInputDate(p.createdAt)===pds) prev += p.amount;
+  }));
+  const mx = Math.max(...m,1), delta = prev ? ((grand-prev)/prev*100) : null;
+  const pl = smode==='year' ? 'năm '+(year-1) : smode==='month' ? `tháng ${pad(pm)}/${py}` : 'ngày '+viDate(pds);
+  const top = rows.filter(r=>r.t>0).slice(0,8);
+  const idle = Object.values(data.sales).map(e => ({n:e.name, d:Math.floor((Date.now()-Math.max(0,...Object.values(e.payments||{}).map(p=>p.createdAt)))/864e5)})).filter(x=>x.d>60).sort((a,b)=>b.d-a.d).slice(0,10);
+  el.innerHTML = `<div class="card" style="margin-bottom:12px"><b>📈 Doanh thu theo tháng · ${year}</b><div style="display:flex;gap:4px;margin-top:8px">${m.map((v,i)=>`<div style="flex:1;text-align:center;font-size:.68rem;color:var(--muted)"><div style="height:90px;display:flex;align-items:flex-end"><div title="${vnd(v)}" style="width:100%;height:${v?Math.max(v/mx*100,3):0}%;background:var(--pri);border-radius:4px 4px 0 0"></div></div>T${i+1}<br>${v?short(v):'-'}</div>`).join('')}</div></div>
+  <div class="summary"><div class="card"><small>So với ${pl}</small><b style="color:${delta===null?'var(--muted)':delta>=0?'var(--ok)':'var(--bad)'}">${delta===null?'Chưa có dữ liệu kỳ trước':(delta>=0?'▲ ':'▼ ')+Math.abs(delta).toFixed(1)+'%'}</b><small>Kỳ trước: ${vnd(prev)}</small></div>
+  <div class="card" style="flex:2"><small>Tỷ trọng top khách · ${perLabel('sales')}</small>${top.length?top.map(r=>`<div style="display:flex;align-items:center;gap:8px;font-size:.82rem;margin-top:4px"><span style="width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.e.name)}</span><div style="flex:1;background:var(--bg);border-radius:4px"><div style="width:${grand?r.t/grand*100:0}%;background:var(--ok);height:10px;border-radius:4px"></div></div><span>${grand?(r.t/grand*100).toFixed(1):0}%</span></div>`).join(''):'<div class="empty">Không có dữ liệu</div>'}</div></div>
+  ${idle.length?`<div class="card" style="margin-bottom:12px"><b>⏰ Khách lâu chưa phát sinh (&gt; 60 ngày)</b><div style="margin-top:6px;font-size:.85rem;color:var(--muted)">${idle.map(x=>`${esc(x.n)} (${x.d>3650?'chưa có':x.d+' ngày'})`).join(' · ')}</div></div>`:''}`;
+}
+function renderMonthly(rows){
+  const el = document.getElementById('mtab-body'); if(!el) return;
+  const mon = e => { const m = Array(12).fill(0); Object.values(e.payments||{}).forEach(p => { const d = new Date(p.createdAt); if(d.getFullYear()===year) m[d.getMonth()] += p.amount; }); return m; };
+  const cell = v => `<td style="text-align:right">${v ? fmtN(Math.round(v/1000)) : '·'}</td>`, sum = a => a.reduce((x,y)=>x+y,0), all = Array(12).fill(0);
+  let body = '';
+  GROUPS.forEach(g => {
+    const list = rows.filter(r=>grpOf(r.e)===g.id).map(r=>({n:r.e.name, m:mon(r.e)})), gm = Array(12).fill(0);
+    list.forEach(x => x.m.forEach((v,i) => gm[i] += v)); gm.forEach((v,i) => all[i] += v);
+    body += `<tr style="background:var(--bg);font-weight:800"><td>${g.icon} ${g.name}</td>${gm.map(cell).join('')}${cell(sum(gm))}</tr>` + list.map(x=>`<tr><td>${esc(x.n)}</td>${x.m.map(cell).join('')}${cell(sum(x.m))}</tr>`).join('');
+  });
+  el.innerHTML = `<table style="min-width:900px"><thead><tr><th>Nhân viên</th>${Array.from({length:12},(_,i)=>`<th style="text-align:right">T${i+1}</th>`).join('')}<th style="text-align:right">Cả năm</th></tr></thead><tbody>${body}<tr style="font-weight:800;border-top:2px solid var(--line)"><td>TỔNG</td>${all.map(cell).join('')}${cell(sum(all))}</tr></tbody></table>`;
+}
 function renderPbar(){
   const el = document.getElementById('pbar-sales'); if(!el) return;
   const modes = [['year','Năm'],['month','Tháng'],['day','Ngày']];
   let ctl = '';
   if(smode==='month') ctl = `<button class="ghost" onclick="shiftP(-1)">‹</button><select class="sel" onchange="setSMonth(this.value)">${Array.from({length:12},(_,i)=>`<option value="${i+1}" ${i+1===smonth?'selected':''}>Tháng ${i+1}</option>`).join('')}</select><button class="ghost" onclick="shiftP(1)">›</button>`;
   if(smode==='day') ctl = `<button class="ghost" onclick="shiftP(-1)">‹</button><input type="date" class="sel" style="flex:0 0 auto;min-width:0;font-weight:700" value="${sday}" onchange="setSDay(this.value)"><button class="ghost" onclick="shiftP(1)">›</button>`;
-  el.innerHTML = `<span style="font-size:.85rem;color:var(--muted)">Lọc doanh thu:</span>${modes.map(([m,t])=>`<button class="${m===smode?'':'ghost'}" onclick="setMode('${m}')">${t}</button>`).join('')}${ctl}<span style="font-size:.85rem;color:var(--muted)">${perLabel('sales')}</span>`;
+  el.innerHTML = `<span style="font-size:.85rem;color:var(--muted)">Lọc doanh thu:</span>${modes.map(([m,t])=>`<button class="${m===smode?'':'ghost'}" onclick="setMode('${m}')">${t}</button>`).join('')}${ctl}<span style="font-size:.85rem;color:var(--muted)">${perLabel('sales')}</span><button class="ghost" onclick="exportCsv('sales')">⬇ Xuất CSV</button>`;
 }
 function renderSalesDetail(list, grand){
   const el = document.getElementById('detail-sales'); if(!el) return;
@@ -442,7 +512,7 @@ function renderSalesDetail(list, grand){
     (rs.length ? rs.map((r,i) => {
       const k = 'dsales|'+r.id, pct = grand ? (r.t/grand*100).toFixed(1) : '0.0';
       const ents = r.ps.slice().sort((a,b)=>b.createdAt-a.createdAt).map(p => `<div class="er"><span>📅 ${fmtDate(p.createdAt)}${p.note?' · '+esc(p.note):''}</span><span>📦 ${fmtN(p.qty)}</span><b>${vnd(p.amount)}</b></div>`).join('');
-      return `<details class="dtl" data-k="${k}" ${opened.has(k)?'open':''} ontoggle="tg(this)"><summary><span class="rk">${i+1}</span><span class="nm">${esc(r.e.name)}</span><span class="pc">${pct}%</span><span class="qt">📦 ${fmtN(r.q)}</span><b>${vnd(r.t)}</b></summary><div class="ents">${ents}</div></details>`;
+      return `<details class="dtl" data-k="${k}" ${opened.has(k)?'open':''} ontoggle="tg(this)"><summary><span class="rk">${i+1}</span><span class="nm">${esc(r.e.name)}</span><span class="pc">${pct}%</span><span class="qt">📦 ${fmtN(r.q)}</span><span class="qt">${r.q?fmtN(Math.round(r.t/r.q)):0} ₫/sp</span><b>${vnd(r.t)}</b></summary><div class="ents">${ents}</div></details>`;
     }).join('') + `<div class="dtot"><span>Tổng cộng</span><span>📦 ${fmtN(qt)} · ${vnd(tot)}</span></div>`
     : `<div class="empty">Không có doanh thu trong ${perLabel('sales')}</div>`) + `</div>`;
 }
@@ -450,10 +520,10 @@ function renderColl(c, hist){
   const k = CFG[c], isW = c==='workers', np = NOPAID(c), yr = year;
   const inYear = e => Object.values(e.payments||{}).filter(p => inPer(c,p));
   const rows = Object.entries(data[c]).map(([id,e]) => { const ps = inYear(e); return {id, e, ps, t: ps.reduce((s,p)=>s+p.amount,0), q: ps.reduce((s,p)=>s+(p.qty||0),0)}; });
-  rows.sort(np ? (a,b)=>b.t-a.t || (a.e.createdAt||0)-(b.e.createdAt||0) : (a,b)=>(a.e.createdAt||0)-(b.e.createdAt||0));
+  rows.sort(c==='sales' && sortS==='qty' ? (a,b)=>b.q-a.q : c==='sales' && sortS==='name' ? (a,b)=>a.e.name.localeCompare(b.e.name,'vi') : np ? (a,b)=>b.t-a.t || (a.e.createdAt||0)-(b.e.createdAt||0) : (a,b)=>(a.e.createdAt||0)-(b.e.createdAt||0));
   const grand = rows.reduce((s,r)=>s+r.t,0), gq = rows.reduce((s,r)=>s+r.q,0);
   const qs = np ? fold(searchQ[c]) : '';
-  const shown = qs ? rows.filter(r => fold(r.e.name).includes(qs)) : rows;
+  const shown = rows.filter(r => (!qs || fold(r.e.name).includes(qs)) && (c!=='sales' || r.t >= minS*1e6));
   visible[c] = shown.map(r=>r.id);
   const items = rows;
   const box = document.getElementById('list-'+c);
@@ -475,7 +545,8 @@ function renderColl(c, hist){
   } else {
     box.innerHTML = shown.length ? shown.map(card).join('') : (qs ? noMatch : `<div class="empty card">${k.none}</div>`);
   }
-  if(c==='sales'){ renderPbar(); renderSalesDetail(shown, grand); }
+  if(c==='sales'){ renderPbar(); renderSalesDetail(shown, grand); renderInsights(rows, grand); }
+  if(isW) renderMonthly(rows);
   if(c==='sales'){
     const net = rows.reduce((sum,r) => sum + (TAX_NAMES.includes(fold(r.e.name)) ? r.t*TAX_RATE : r.t), 0);
     document.getElementById('net-'+c).textContent = vnd(Math.round(net));
@@ -488,7 +559,7 @@ function renderColl(c, hist){
   document.getElementById('tl-'+c).textContent = (isW ? 'Lương chưa thanh toán' : k.tot) + ' ' + perLabel(c);
   if(!np) document.getElementById('pl-'+c).textContent = 'Tổng đã thanh toán năm ' + year;
 
-  box.querySelectorAll('input[id^="amt-"],input[id^="dt-"],input[id^="qty-"]').forEach(i => { if(saved[i.id]!==undefined){
+  box.querySelectorAll('input[id^="amt-"],input[id^="dt-"],input[id^="qty-"],input[id^="note-"]').forEach(i => { if(saved[i.id]!==undefined){
     if(i.type==='date' && resetDates) return;
     i.value = saved[i.id]; if(i.type==='date') dpSync(i); } });
   if(act){ const el = document.getElementById(act); if(el) el.focus(); }
