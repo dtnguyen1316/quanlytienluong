@@ -66,6 +66,12 @@ th{color:var(--muted);font-weight:600;font-size:.8rem}
 .pager{display:flex;justify-content:center;align-items:center;gap:12px;margin-top:10px;font-size:.85rem;color:var(--muted)}
 .pager button{padding:6px 12px}button:disabled{opacity:.4;cursor:default}
 .grp summary>span{flex:1;min-width:0}.grp summary small{font-weight:500;color:var(--muted)}.grp .scroll{margin-top:8px}
+.ghead{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:22px 0 10px;padding-bottom:6px;border-bottom:2px solid var(--line)}
+.ghead h2{margin:0}.ghead h2 small{font-weight:500;font-size:.8rem;color:var(--muted)}.ghead b{color:var(--warn);font-size:1.05rem}
+.yearbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}.yearbar select{padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--text);font-size:1rem;font-weight:700}
+select.sel{padding:8px 11px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font-size:.92rem;font-weight:600}
+.eform{display:flex;gap:8px;flex-wrap:wrap;align-items:center;background:var(--bg);border-radius:8px;padding:9px;margin-top:10px}
+.iconbtn{padding:2px 8px;font-size:.8rem;margin-left:6px;vertical-align:middle}
 #setup{display:none;background:#fef3c7;color:#78350f;padding:10px 16px;font-size:.85rem}
 @media(max-width:600px){.pay .btns{width:100%}.pay .btns button{flex:1}.pay .amt,.pay .dt{min-width:45%}.top .tot{text-align:left;min-width:100%;order:2}.top .add{order:3;min-width:100%;flex-wrap:wrap}.top .add .dp{width:100%}main{padding:10px}}
 </style>
@@ -105,9 +111,9 @@ const firebaseConfig = {
 /* ==================================================== */
 
 const useFb = !!(firebaseConfig.apiKey && firebaseConfig.databaseURL && window.firebase);
-let data = {employees:{}, orders:{}, guests:{}, workers:{}, history:{}}, histTab = 'employees', opened = new Set();
+let data = {employees:{}, orders:{}, guests:{}, workers:{}, history:{}, meta:{}}, histTab = 'employees', opened = new Set();
 let db, ROOT = 'luong', editing = null;
-const norm = v => ({employees:v.employees||{}, orders:v.orders||{}, guests:v.guests||{}, workers:v.workers||{}, history:v.history||{}});
+const norm = v => ({employees:v.employees||{}, orders:v.orders||{}, guests:v.guests||{}, workers:v.workers||{}, history:v.history||{}, meta:v.meta||{}});
 
 const store = {
   init(render){
@@ -115,17 +121,27 @@ const store = {
     if(useFb){
       firebase.initializeApp(firebaseConfig);
       db = firebase.database().ref(ROOT);
-      db.on('value', s => { data = norm(s.val()||{}); render(); });
+      db.on('value', s => { data = norm(s.val()||{}); render(); if(!seedDone){ seedDone = true; seedWorkers(); } });
       document.getElementById('mode').textContent = '🟢 Firebase realtime';
     } else {
       try{ data = norm(JSON.parse(localStorage.getItem(ROOT))||{}); }catch(e){}
       document.getElementById('setup').style.display = 'block';
       document.getElementById('mode').textContent = '🟠 Chế độ thử nghiệm';
       window.addEventListener('storage', () => { try{ data = norm(JSON.parse(localStorage.getItem(ROOT))||{}); render(); }catch(e){} });
+      seedDone = true; seedWorkers();
       render();
     }
   },
   key(){ return useFb ? db.push().key : Date.now().toString(36)+Math.random().toString(36).slice(2,6); },
+  setMany(upd){
+    if(useFb) return db.update(upd);
+    Object.entries(upd).forEach(([path,val]) => {
+      const p = path.split('/'); let o = data;
+      p.slice(0,-1).forEach(k => o = o[k] = o[k]||{});
+      if(val===null) delete o[p[p.length-1]]; else o[p[p.length-1]] = val;
+    });
+    localStorage.setItem(ROOT, JSON.stringify(data)); this.render();
+  },
   set(path, val){
     if(useFb) return db.child(path).set(val);
     const p = path.split('/'); let o = data;
@@ -156,21 +172,49 @@ const CFG = {
   employees:{title:'Toa CK',tab:'emp',icon:'👤',ph:'Tên nhân viên mới',add:'+ Thêm Nhân Viên',tot:'Tổng tiền đã nhận',none:'Chưa có nhân viên. Hãy thêm nhân viên đầu tiên!',del:'Xóa nhân viên',cnt:'Số nhân viên',noun:'nhân viên'},
   orders:{title:'Đơn chưa thanh toán',tab:'ord',icon:'📦',ph:'Tên đơn / khách hàng mới',add:'+ Thêm Đơn',tot:'Tổng tiền chưa thanh toán',none:'Chưa có đơn nào. Hãy thêm đơn đầu tiên!',del:'Xóa đơn',cnt:'Số đơn',noun:'đơn'},
   guests:{tab:'kl',icon:'🛍️',ph:'Tên khách lẻ mới',add:'+ Thêm Khách',tot:'Tổng tiền chưa thanh toán',none:'Chưa có khách lẻ nào. Hãy thêm khách đầu tiên!',del:'Xóa khách',cnt:'Số khách',noun:'khách',title:'Khách Lẻ HN'},
-  workers:{title:'Tiền Công Thợ',tab:'tc',icon:'🔧',ph:'Tên thợ mới',add:'+ Thêm Thợ',tot:'Tổng tiền công chưa thanh toán',none:'Chưa có thợ nào. Hãy thêm thợ đầu tiên!',del:'Xóa thợ',cnt:'Số thợ',noun:'thợ'}
+  workers:{title:'Tiền Công Thợ',tab:'tc',icon:'🔧',ph:'Tên thợ mới',add:'+ Thêm Thợ',tot:'Lương chưa thanh toán',none:'Chưa có thợ nào. Hãy thêm thợ đầu tiên!',del:'Xóa thợ',cnt:'Số thợ',noun:'thợ'}
 };
+const GROUPS = [{id:'cut',name:'CẮT ỦI',icon:'✂️'},{id:'xe',name:'TIỀN XE',icon:'🚚'},{id:'may',name:'THỢ MAY',icon:'🧵'}];
+/* Danh sách nhân viên ban đầu (lấy từ file Excel 2026.xlsx, ô B3:AD3) */
+const SEED = [
+ ['Tâm Nhã','cut'],['Chị Tuyến','cut'],['Anh Mỹ','cut'],['Chị Diệp','cut'],['Chị Tuyết','cut'],['Chị Doanh','cut'],
+ ['Chú Hải','xe'],['Chú Thăng','xe'],['Xe Ngoài','xe'],
+ ['Chị Gấm','may'],['Chị Hạnh Trinh','may'],['Chị Hạnh TMC','may'],['Chị Thương','may'],['Chị Trang TH','may'],['Chị Loan p8','may'],
+ ['Chị Thủy','may'],['Chị My','may'],['Chị Mai','may'],['Cô Liên','may'],['Chị Ngân HG','may'],['Chị Nhi','may'],
+ ['Chị Ngân Chợ Gạo','may'],['Anh Minh','may'],['Chị Ngân Chợ Gạo 2','may'],['Chị Linh TMC','may'],['Chị Hằng','may'],
+ ['Chị Liễu','may'],['Chị Thúy p8','may'],['Chị Tiên','may']
+];
+let seedDone = false, year = new Date().getFullYear(), empEdit = null;
+const grpOf = e => GROUPS.some(g=>g.id===e.group) ? e.group : 'may';
+function seedWorkers(force){
+  if(!force && data.meta.workersSeeded2) return;
+  const upd = {'meta/workersSeeded2': true};
+  const have = {}; Object.entries(data.workers).forEach(([id,e]) => have[e.name.trim().toLowerCase()] = id);
+  let t = Date.now();
+  SEED.forEach(([name,group]) => {
+    const id = have[name.toLowerCase()];
+    if(id){ if(!data.workers[id].group) upd[`workers/${id}/group`] = group; }
+    else upd['workers/'+store.key()] = {name, group, createdAt: t++};
+  });
+  store.setMany(upd);
+}
+function reseedWorkers(){ if(confirm('Thêm lại các nhân viên ban đầu còn thiếu vào danh sách?')) seedWorkers(true); }
 const TABS = ['emp','ord','kl','tc','hist'];
 
-function shell(c){ const k = CFG[c]; return `
+function shell(c){ const k = CFG[c], isW = c==='workers'; return `
+  <div class="yearbar"><button class="ghost" onclick="setYear(year-1)">‹</button><select id="yr-${c}" onchange="setYear(+this.value)"></select><button class="ghost" onclick="setYear(year+1)">›</button><span style="color:var(--muted);font-size:.85rem">Quản lý theo năm</span></div>
   <div class="card"><div class="row">
     <input id="new-${c}" placeholder="${k.ph}" onkeydown="if(event.key==='Enter')addEmp('${c}')">
+    ${isW?`<select class="sel" id="newgrp-${c}">${GROUPS.map(g=>`<option value="${g.id}">${g.icon} ${g.name}</option>`).join('')}</select>`:''}
     <button onclick="addEmp('${c}')">${k.add}</button>
+    ${isW?`<button class="ghost" onclick="reseedWorkers()" title="Thêm lại các nhân viên ban đầu còn thiếu">↻ Nạp danh sách thợ</button>`:''}
   </div></div>
   <div class="summary">
     <div class="card"><small>${k.cnt}</small><b id="cnt-${c}">0</b></div>
-    <div class="card"><small>Tổng chưa thanh toán</small><b id="tot-${c}" style="color:var(--warn)">0 ₫</b></div>
-    <div class="card"><small>Tổng đã thanh toán</small><b id="paid-${c}" style="color:var(--ok)">0 ₫</b></div>
+    <div class="card"><small id="tl-${c}">Tổng chưa thanh toán</small><b id="tot-${c}" style="color:var(--warn)">0 ₫</b></div>
+    ${isW?'':`<div class="card"><small id="pl-${c}">Tổng đã thanh toán</small><b id="paid-${c}" style="color:var(--ok)">0 ₫</b></div>`}
   </div>
-  <div class="grid" id="list-${c}"></div>`; }
+  <div id="list-${c}" class="${isW?'':'grid'}"></div>`; }
 Object.keys(CFG).forEach(c => document.getElementById('tab-'+CFG[c].tab).innerHTML = shell(c));
 
 function tab(n){
@@ -186,7 +230,9 @@ const h0 = location.hash.slice(1); if(TABS.includes(h0)) setTimeout(()=>tab(h0))
 function addEmp(c){
   const el = document.getElementById('new-'+c), name = el.value.trim();
   if(!name) return el.focus();
-  store.set(`${c}/${store.key()}`, {name, createdAt: Date.now()});
+  const rec = {name, createdAt: Date.now()};
+  if(c==='workers') rec.group = document.getElementById('newgrp-workers').value;
+  store.set(`${c}/${store.key()}`, rec);
   el.value = '';
 }
 function delEmp(c, id){
@@ -195,6 +241,17 @@ function delEmp(c, id){
     Object.entries(e.payments||{}).forEach(([pid,p]) => log('deleted', c, e.name, p.amount, null, pid));
     store.set(`${c}/${id}`, null);
   }
+}
+function setYear(y){ year = y; render(); }
+function startEmpEdit(id){ empEdit = id; openCards.add('workers|'+id); render(); }
+function cancelEmpEdit(){ empEdit = null; render(); }
+function saveEmpEdit(id){
+  const name = document.getElementById('ee-name').value.trim(), group = document.getElementById('ee-grp').value;
+  if(!name) return document.getElementById('ee-name').focus();
+  const old = data.workers[id].name, upd = {};
+  upd[`workers/${id}/name`] = name; upd[`workers/${id}/group`] = group;
+  if(old!==name) Object.entries(data.history).forEach(([k,h]) => { if(h.coll==='workers' && h.empName===old) upd[`history/${k}/empName`] = name; });
+  empEdit = null; store.setMany(upd);
 }
 function addPay(c, id){
   const inp = document.getElementById(`amt-${c}-${id}`), dt = document.getElementById(`dt-${c}-${id}`), amount = parseMoney(inp.value);
@@ -243,34 +300,32 @@ function payRow(c, id, pid, p){
     <div class="pay">
       <div class="amt">${vnd(p.amount)}</div><div class="dt">📅 ${fmtDate(p.createdAt)}</div>
       <div class="btns">
-        <button class="ok" onclick="markPaid('${c}','${id}','${pid}')">✔ Đã Thanh Toán</button>
+        ${c==='workers'?'':`<button class="ok" onclick="markPaid('${c}','${id}','${pid}')">✔ Đã Thanh Toán</button>`}
         <button class="ghost" onclick="startEdit('${c}','${id}','${pid}')">✎ Sửa</button>
         <button class="bad" onclick="delPay('${c}','${id}','${pid}')">Xóa</button>
       </div>
     </div>`;
 }
-function renderColl(c, hist){
-  const k = CFG[c], today = toInputDate(Date.now());
-  const items = Object.entries(data[c]).sort((a,b)=>(a[1].createdAt||0)-(b[1].createdAt||0));
-  let grand = 0;
-  const box = document.getElementById('list-'+c);
-  const saved = {}; box.querySelectorAll('input[id]').forEach(i => saved[i.id] = i.value);
-  const act = document.activeElement && document.activeElement.id;
-
-  box.innerHTML = items.length ? items.map(([id,e])=>{
-    const pays = Object.entries(e.payments||{}).sort((a,b)=>b[1].createdAt-a[1].createdAt);
-    const total = pays.reduce((s,[,p])=>s+p.amount,0); grand += total;
-    const key = c+'|'+id, open = openCards.has(key), tp = Math.max(1, Math.ceil(pays.length/PAGE));
-    const pgn = Math.min(Math.max(payPages.get(key)||0, 0), tp-1); payPages.set(key, pgn);
-    const body = !open ? '' : `<div class="pays">
-      ${pays.length ? pays.slice(pgn*PAGE, pgn*PAGE+PAGE).map(([pid,p])=>payRow(c,id,pid,p)).join('') : '<div class="empty">Chưa có khoản tiền nào</div>'}
+function cardHtml(c, id, e, yr){
+  const k = CFG[c], today = (yr && yr!==new Date().getFullYear()) ? `${yr}-01-01` : toInputDate(Date.now());
+  const pays = Object.entries(e.payments||{}).filter(([,p])=>!yr || new Date(p.createdAt).getFullYear()===yr).sort((a,b)=>b[1].createdAt-a[1].createdAt);
+  const total = pays.reduce((s,[,p])=>s+p.amount,0);
+  const key = c+'|'+id, open = openCards.has(key), tp = Math.max(1, Math.ceil(pays.length/PAGE));
+  const pgn = Math.min(Math.max(payPages.get(key)||0, 0), tp-1); payPages.set(key, pgn);
+  const isW = c==='workers';
+  const eform = isW && empEdit===id ? `<div class="eform">
+      <input id="ee-name" value="${esc(e.name)}" placeholder="Tên nhân viên" onkeydown="if(event.key==='Enter')saveEmpEdit('${id}')">
+      <select class="sel" id="ee-grp">${GROUPS.map(g=>`<option value="${g.id}" ${grpOf(e)===g.id?'selected':''}>${g.icon} ${g.name}</option>`).join('')}</select>
+      <button class="ok" onclick="saveEmpEdit('${id}')">Lưu</button><button class="ghost" onclick="cancelEmpEdit()">Hủy</button></div>` : '';
+  const body = !open ? '' : `${eform}<div class="pays">
+      ${pays.length ? pays.slice(pgn*PAGE, pgn*PAGE+PAGE).map(([pid,p])=>payRow(c,id,pid,p)).join('') : `<div class="empty">${yr?`Chưa có khoản lương nào trong năm ${yr}`:'Chưa có khoản tiền nào'}</div>`}
       </div>
       ${tp>1 ? `<div class="pager"><button class="ghost" onclick="payPg('${c}','${id}',-1)" ${pgn<=0?'disabled':''}>‹ Trước</button><span>Trang ${pgn+1}/${tp}</span><button class="ghost" onclick="payPg('${c}','${id}',1)" ${pgn>=tp-1?'disabled':''}>Sau ›</button></div>` : ''}
-      <div style="margin-top:10px;text-align:right"><button class="ghost" onclick="delEmp('${c}','${id}')">${k.del}</button></div>`;
-    return `<div class="card">
+      <div style="margin-top:10px;text-align:right;display:flex;gap:8px;justify-content:flex-end">${isW?`<button class="ghost" onclick="startEmpEdit('${id}')">✎ Sửa nhân viên</button>`:''}<button class="ghost" onclick="delEmp('${c}','${id}')">${k.del}</button></div>`;
+  const html = `<div class="card">
       <div class="top">
-        <div class="name" onclick="toggleCard('${c}','${id}')" title="Bấm để xem / ẩn các khoản"><h3><span class="chev">${open?'▾':'▸'}</span> ${k.icon} ${esc(e.name)} <span class="cnt">(${pays.length} khoản)</span></h3></div>
-        <div class="tot"><div class="total"><small>${k.tot}</small>${vnd(total)}</div></div>
+        <div class="name" onclick="toggleCard('${c}','${id}')" title="Bấm để xem / ẩn các khoản"><h3><span class="chev">${open?'▾':'▸'}</span> ${k.icon} ${esc(e.name)} <span class="cnt">(${pays.length} khoản${yr?' · '+yr:''})</span></h3></div>
+        <div class="tot"><div class="total"><small>${k.tot}${yr?' năm '+yr:''}</small>${vnd(total)}</div></div>
         <div class="add">
           ${dpHtml(`dt-${c}-${id}`, today, "Ngày nhập")}
           <input id="amt-${c}-${id}" inputmode="numeric" placeholder="Nhập số tiền (VNĐ)" oninput="fmtInput(this)" onkeydown="if(event.key==='Enter')addPay('${c}','${id}')">
@@ -279,16 +334,44 @@ function renderColl(c, hist){
       </div>
       ${body}
     </div>`;
-  }).join('') : `<div class="empty card">${k.none}</div>`;
+  return {html, total};
+}
+function renderColl(c, hist){
+  const k = CFG[c], isW = c==='workers', yr = year;
+  const items = Object.entries(data[c]).sort((a,b)=>(a[1].createdAt||0)-(b[1].createdAt||0));
+  let grand = 0;
+  const box = document.getElementById('list-'+c);
+  const saved = {}; box.querySelectorAll('input[id]').forEach(i => saved[i.id] = i.value);
+  const act = document.activeElement && document.activeElement.id;
 
-  box.querySelectorAll('input[id^="amt-"],input[id^="dt-"]').forEach(i => { if(saved[i.id]!==undefined){ i.value = saved[i.id]; if(i.type==='date') dpSync(i); } });
+  if(isW){
+    box.innerHTML = GROUPS.map(g => {
+      const list = items.filter(([,e])=>grpOf(e)===g.id); let gt = 0;
+      const cards = list.map(([id,e])=>{ const r = cardHtml(c,id,e,yr); gt += r.total; return r.html; }).join('');
+      grand += gt;
+      return `<section><div class="ghead"><h2>${g.icon} ${g.name} <small>(${list.length} nhân viên)</small></h2><b>${vnd(gt)}</b></div>
+        <div class="grid">${cards || '<div class="empty card">Chưa có nhân viên trong mục này</div>'}</div></section>`;
+    }).join('');
+  } else {
+    box.innerHTML = items.length ? items.map(([id,e])=>{ const r = cardHtml(c,id,e,yr); grand += r.total; return r.html; }).join('') : `<div class="empty card">${k.none}</div>`;
+  }
+  const yrs = new Set([new Date().getFullYear(), year]);
+  Object.keys(CFG).forEach(cc => Object.values(data[cc]).forEach(e => Object.values(e.payments||{}).forEach(p => yrs.add(new Date(p.createdAt).getFullYear()))));
+  hist.forEach(h => yrs.add(new Date(h.time).getFullYear()));
+  document.getElementById('yr-'+c).innerHTML = [...yrs].sort((a,b)=>b-a).map(y=>`<option value="${y}" ${y===year?'selected':''}>Năm ${y}</option>`).join('');
+  document.getElementById('tl-'+c).textContent = (isW ? 'Lương chưa thanh toán' : k.tot) + ' năm ' + year;
+  if(!isW) document.getElementById('pl-'+c).textContent = 'Tổng đã thanh toán năm ' + year;
+
+  box.querySelectorAll('input[id^="amt-"],input[id^="dt-"]').forEach(i => { if(saved[i.id]!==undefined){
+    if(i.type==='date' && yr && saved[i.id].slice(0,4)!==String(yr)) return;
+    i.value = saved[i.id]; if(i.type==='date') dpSync(i); } });
   if(act){ const el = document.getElementById(act); if(el) el.focus(); }
 
   document.getElementById('cnt-'+c).textContent = items.length;
   document.getElementById('tot-'+c).textContent = vnd(grand);
-  document.getElementById('paid-'+c).textContent = vnd(hist.filter(h=>(h.coll||'employees')===c && h.type==='paid').reduce((s,h)=>s+h.amount,0));
+  const pe = document.getElementById('paid-'+c); if(pe) pe.textContent = vnd(hist.filter(h=>(h.coll||'employees')===c && h.type==='paid' && (!yr || new Date(h.time).getFullYear()===yr)).reduce((s,h)=>s+h.amount,0));
 }
-const PAGE = 5, pages = new Map(), openCards = new Set(), payPages = new Map();
+var PAGE = 5, pages = new Map(), openCards = new Set(), payPages = new Map();
 function toggleCard(c, id){ const k = c+'|'+id; openCards.has(k) ? openCards.delete(k) : openCards.add(k); render(); }
 function payPg(c, id, d){ const k = c+'|'+id; payPages.set(k, (payPages.get(k)||0)+d); render(); }
 function setHist(c){ histTab = c; render(); }
