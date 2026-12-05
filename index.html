@@ -233,25 +233,37 @@ const SALES_SEED = [
 ];
 const TABS = ['emp','ord','kl','tc','bh','hist'];
 
-function shell(c){ const k = CFG[c], isW = c==='workers', isS = c==='sales', np = NOPAID(c); return `
-  <div class="yearbar"><button class="ghost" onclick="setYear(year-1)">‹</button><select id="yr-${c}" onchange="setYear(+this.value)"></select><button class="ghost" onclick="setYear(year+1)">›</button><span style="color:var(--muted);font-size:.85rem">Quản lý theo năm</span></div>
-  ${isS?`<div class="yearbar" id="pbar-${c}"></div>`:''}
-  ${np?`<div class="card" style="margin-bottom:10px"><div class="row"><input id="q-${c}" type="search" placeholder="🔍 Tìm theo tên (không cần gõ dấu) · Enter để nhập tiền nhanh" oninput="setQ('${c}',this.value)" onkeydown="if(event.key==='Enter')quickPick('${c}')"></div></div>`:''}
-  <div class="card"><div class="row">
+function shell(c){
+  const k = CFG[c], isW = c==='workers', isS = c==='sales', np = NOPAID(c);
+  const yearbar = `<div class="yearbar"><button class="ghost" onclick="setYear(year-1)">‹</button><select id="yr-${c}" onchange="setYear(+this.value)"></select><button class="ghost" onclick="setYear(year+1)">›</button><span style="color:var(--muted);font-size:.85rem">Quản lý theo năm</span></div>`;
+  const search = np ? `<div class="card" style="margin-bottom:10px"><div class="row"><input id="q-${c}" type="search" placeholder="🔍 Tìm theo tên (không cần gõ dấu) · Enter để nhập tiền nhanh" oninput="setQ('${c}',this.value)" onkeydown="if(event.key==='Enter')quickPick('${c}')"></div></div>` : '';
+  const add = `<div class="card"><div class="row">
     <input id="new-${c}" placeholder="${k.ph}" onkeydown="if(event.key==='Enter')addEmp('${c}')">
     ${isW?`<select class="sel" id="newgrp-${c}">${GROUPS.map(g=>`<option value="${g.id}">${g.icon} ${g.name}</option>`).join('')}</select>`:''}
     <button onclick="addEmp('${c}')">${k.add}</button>
     ${isW?`<button class="ghost" onclick="reseedWorkers()" title="Thêm lại các nhân viên ban đầu còn thiếu">↻ Nạp danh sách thợ</button>`:''}
     ${isS?`<button class="ghost" onclick="reseedSales()" title="Thêm lại người mua ban đầu còn thiếu">↻ Nạp danh sách người mua</button>`:''}
-  </div></div>
-  <div class="summary">
+  </div></div>`;
+  const summary = `<div class="summary">
     <div class="card"><small>${k.cnt}</small><b id="cnt-${c}">0</b></div>
     <div class="card"><small id="tl-${c}">Tổng chưa thanh toán</small><b id="tot-${c}" style="color:var(--warn)">0 ₫</b></div>
-    ${isS?`<div class="card"><small id="sq-l-${c}">Tổng số lượng hàng</small><b id="sq-${c}">0</b></div>`:''}
+    ${isS?`<div class="card"><small id="net-l-${c}">Doanh thu - thuế</small><b id="net-${c}" style="color:var(--ok)">0 ₫</b></div>
+    <div class="card"><small id="sq-l-${c}">Tổng số lượng hàng</small><b id="sq-${c}">0</b></div>`:''}
     ${np?'':`<div class="card"><small id="pl-${c}">Tổng đã thanh toán</small><b id="paid-${c}" style="color:var(--ok)">0 ₫</b></div>`}
-  </div>
-  ${isS?`<div id="detail-${c}" style="margin-bottom:14px"></div>`:''}
-  <div id="list-${c}" class="${isW?'':'grid'}"></div>`; }
+  </div>`;
+  const list = `<div id="list-${c}" class="${isW?'':'grid'}"></div>`;
+  if(isS) return yearbar + summary + `
+  <div class="tabs"><button id="bs-list" class="on" onclick="bhSub('list')">📋 Danh sách khách</button><button id="bs-filter" onclick="bhSub('filter')">🔎 Lọc doanh thu</button></div>
+  <div id="sub-list" class="tabpane on">${search}${add}<div style="height:12px"></div>${list}</div>
+  <div id="sub-filter" class="tabpane"><div class="yearbar" id="pbar-${c}"></div><div id="detail-${c}"></div></div>`;
+  return yearbar + search + add + summary + list;
+}
+function bhSub(n){
+  ['list','filter'].forEach(x => {
+    document.getElementById('sub-'+x).classList.toggle('on', x===n);
+    document.getElementById('bs-'+x).classList.toggle('on', x===n);
+  });
+}
 Object.keys(CFG).forEach(c => document.getElementById('tab-'+CFG[c].tab).innerHTML = shell(c));
 
 function tab(n){
@@ -304,6 +316,7 @@ function shiftP(d){
   else { const t = new Date(sday+'T12:00:00'); t.setDate(t.getDate()+d); sday = toInputDate(t.getTime()); year = t.getFullYear(); smonth = t.getMonth()+1; }
   render();
 }
+const TAX_NAMES = ['diem ngoc','hang'], TAX_RATE = 0.956;
 const searchQ = {}, visible = {};
 const fold = t => String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/đ/g,'d').trim();
 function setQ(c,v){ searchQ[c] = v; render(); }
@@ -463,6 +476,11 @@ function renderColl(c, hist){
     box.innerHTML = shown.length ? shown.map(card).join('') : (qs ? noMatch : `<div class="empty card">${k.none}</div>`);
   }
   if(c==='sales'){ renderPbar(); renderSalesDetail(shown, grand); }
+  if(c==='sales'){
+    const net = rows.reduce((sum,r) => sum + (TAX_NAMES.includes(fold(r.e.name)) ? r.t*TAX_RATE : r.t), 0);
+    document.getElementById('net-'+c).textContent = vnd(Math.round(net));
+    document.getElementById('net-l-'+c).textContent = 'Doanh thu - thuế ' + perLabel(c);
+  }
   const yrs = new Set([new Date().getFullYear(), year]);
   Object.keys(CFG).forEach(cc => Object.values(data[cc]).forEach(e => Object.values(e.payments||{}).forEach(p => yrs.add(new Date(p.createdAt).getFullYear()))));
   hist.forEach(h => yrs.add(new Date(h.time).getFullYear()));
